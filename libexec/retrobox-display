@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# retrobox-display: the main screen and its resolution, for the Retrobox
+# console sessions (labwc, on Wayland, and Openbox, on X11). It is what
+# EmulationStation's VIDEO OUTPUT and VIDEO MODE (System settings, in console
+# mode) end up calling, through `retrobox-system-settings display ...`.
+#
+#   retrobox-display available            exit 0 if this session's outputs can be read and set
+#   retrobox-display outputs              the connected outputs: "<name> <description>" lines
+#   retrobox-display modes [OUTPUT]       the output's modes: "<WxH@Hz> <WxH, Hz>" lines
+#                                         (no OUTPUT or "auto": the main screen in use)
+#   retrobox-display get                  the saved choice: "<output> <mode>", "auto" for either
+#   retrobox-display set OUTPUT MODE      saves the choice (OUTPUT and MODE may be "auto")
+#   retrobox-display apply                applies the saved choice to the running session
+#
+# Only one screen is managed (the main one, as batocera does for its first
+# one). The choice is two keys of ~/.config/retrobox/display.conf (output=,
+# mode=): `set` writes them, nothing else does, and no root is involved. It
+# takes effect when the session starts: the session scripts run `apply` before
+# Retrobox does (labwc's autostart through retrobox-switch-display, Openbox's
+# through retrobox-openbox-autostart), so EmulationStation starts on the final
+# mode. `retrobox-system-settings display restart` starts the session over.
+#
+#   * OUTPUT is a connected output (wlr-randr's or xrandr's name), or "auto":
+#     the session's own pick (labwc: retrobox-switch-display's; Openbox: the
+#     X server's primary).
+#   * a chosen OUTPUT is the only one left on (it goes to 0,0; on X11 it is
+#     made the primary one). With "auto" no other output is touched.
+#   * MODE is one of that output's modes, "WxH@Hz", or "auto" (its preferred).
+#     A saved mode its output doesn't offer any more (another screen was
+#     plugged in) or an output that isn't connected is skipped, with a note.
+#
+# `apply` exits 3 when there is nothing saved to apply, 0 when it applied
+# something, 1 when it failed.
+#
+# Backend: wlr-randr when WAYLAND_DISPLAY is set, else xrandr when DISPLAY is
+# (never xrandr in a Wayland session: it would only see Xwayland's outputs).
+# RETROBOX_DISPLAY_BACKEND=wlr|x11 forces one (tests).
+set -euo pipefail
+
+SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
+readonly SELF
+# shellcheck source=libexec/retrobox-common.sh
+source "$(dirname -- "${SELF}")/retrobox-common.sh"
+
+CONF="${RETROBOX_DISPLAY_CONF:-$(retrobox_user_config_dir)/display.conf}"
+readonly CONF
+
+fail() {
+  echo "Error: $*"
+  exit 1
+}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+usage() {
+  sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+## Backend ---------------------------------------------------------------------
+
+backend() {
+  case "${RETROBOX_DISPLAY_BACKEND:-}" in
+  wlr | x11)
+    echo "${RETROBOX_DISPLAY_BACKEND}"
+    return 0
+    ;;
+  *) ;;
+  esac
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]] && have wlr-randr; then
+    echo wlr
+  elif [[ -z "${WAYLAND_DISPLAY:-}" && -n "${DISPLAY:-}" ]] && have xrandr; then
+    echo x11
+  else
+    return 1
+  fi
+}
+
+# "<name> <description>" of every connected output.
+list_outputs() {
+  case "$(backend)" in
+  wlr)
+    # unindented lines: HDMI-A-1 "Make Model (HDMI-A-1)"
+    wlr-randr | awk '/^[^[:space:]]/ { name = $1; sub(/^[^[:space:]]+[[:space:]]*/, ""); gsub(/"/, ""); print name " " ($0 == "" ? name : $0) }'
+    ;;
+  x11)
+    # HDMI-1 connected primary 1920x1080+0+0 (normal left ...) 527mm x 296mm
+    xrandr --query | awk '$2 == "connected" { name = $1; geo = ""; for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+/) { geo = $i; sub(/\+.*/, "", geo); break }
+                                                print name " " (geo == "" ? name : name " (" geo ")") }'
+    ;;
+  *) return 1 ;;
+  esac
+}
+
+# The output in use: the first one that is on (X11: the primary one first).
+default_output() {
+  case "$(backend)" in
+  wlr)
+    wlr-randr | awk '/^[^[:space:]]/ { name = $1; next } /^[[:space:]]+Enabled:[[:space:]]*yes/ { print name; exit }'
+    ;;
+  x11)
+    xrandr --query | awk '
+      $2 == "connected" && $3 == "primary" { print $1; found = 1; exit }
+      $2 == "connected" && !first && $0 ~ /[0-9]+x[0-9]+\+[0-9]+\+[0-9]+/ { first = $1 }
+      END { if (!found && first != "") print first }'
+    ;;
+  *) return 1 ;;
+  esac
+}
+
+# The output named in $1 ("auto" or empty: the one in use), if it is connected.
+resolve_output() {
+  local want="${1:-auto}"
+  if [[ "${want}" == auto || -z "${want}" ]]; then
+    default_output
+    return
+  fi
+  list_outputs | awk -v want="${want}" '$1 == want { print $1; found = 1; exit } END { exit !found }'
+}
+
+# "<WxH@Hz>" codes of the output in $1, biggest first, each once; the rate is the
+# backend's own (wlr-randr: its decimals without trailing zeros: 59.940002).
+mode_codes() {
+  local out="$1"
+  case "$(backend)" in
+  wlr)
+    wlr-randr | awk -v want="${out}" '
+      /^[^[:space:]]/ { inside = ($1 == want); next }
+      inside && /^[[:space:]]+[0-9]+x[0-9]+[[:space:]]+px,/ {
+        rate = $3; if (rate ~ /\./) { sub(/0+$/, "", rate); sub(/\.$/, "", rate) }
+        print $1 "@" rate }'
+    ;;
+  x11)
+    xrandr --query | awk -v want="${out}" '
+      /^[^[:space:]]/ { inside = ($1 == want && $2 == "connected"); next }
+      inside && /^[[:space:]]+[0-9]+x[0-9]+[[:space:]]/ { # (interlaced ones, 1920x1080i, are left out)
+        for (i = 2; i <= NF; i++) { rate = $i; gsub(/[*+]/, "", rate); if (rate ~ /^[0-9.]+$/) print $1 "@" rate } }'
+    ;;
+  *) return 1 ;;
+  esac | awk '!seen[$0]++ { split($0, a, "@"); split(a[1], b, "x"); print b[1], b[2], a[2], $0 }' |
+    sort -k1,1nr -k2,2nr -k3,3nr | awk '{ print $4 }'
+}
+
+# Whether the mode in $1 is one of the output in $2's.
+mode_listed() {
+  mode_codes "$2" | awk -v want="$1" '$0 == want { found = 1 } END { exit !found }'
+}
+
+## Saved choice ----------------------------------------------------------------
+
+conf_value() {
+  local key="$1" value=""
+  if [[ -r "${CONF}" ]]; then
+    value="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\\(.*[^[:space:]]\\)[[:space:]]*\$/\\1/p" "${CONF}" | tail -n 1)"
+  fi
+  printf '%s\n' "${value:-auto}"
+}
+
+valid_name() { [[ "${1}" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]]; }
+valid_mode() { [[ "${1}" == auto || "${1}" =~ ^[0-9]+x[0-9]+(@[0-9]+(\.[0-9]+)?)?$ ]]; }
+
+save_conf() {
+  local tmp
+  mkdir -p -- "$(dirname -- "${CONF}")" || fail "cannot write ${CONF}"
+  tmp="$(mktemp -- "${CONF}.XXXXXX")" || fail "cannot write ${CONF}"
+  printf '# Written by retrobox-display (EmulationStation: System settings, video output and mode).\noutput=%s\nmode=%s\n' \
+    "$1" "$2" >"${tmp}"
+  mv -f -- "${tmp}" "${CONF}" || fail "cannot write ${CONF}"
+}
+
+## Commands --------------------------------------------------------------------
+
+cmd_available() {
+  backend >/dev/null 2>&1 && [[ -n "$(list_outputs 2>/dev/null || true)" ]]
+}
+
+cmd_outputs() {
+  backend >/dev/null || fail "no way to read the outputs here (wlr-randr in labwc, xrandr in Openbox)"
+  list_outputs
+}
+
+cmd_modes() {
+  local out
+  backend >/dev/null || fail "no way to read the outputs here (wlr-randr in labwc, xrandr in Openbox)"
+  out="$(resolve_output "${1:-auto}")" || true
+  [[ -n "${out}" ]] || fail "no output '${1:-auto}' is connected"
+  mode_codes "${out}" | awk -F@ '{ printf "%s %s, %s Hz\n", $0, $1, $2 }'
+}
+
+cmd_get() {
+  printf '%s %s\n' "$(conf_value output)" "$(conf_value mode)"
+}
+
+cmd_set() {
+  local output="$1" mode="$2" real
+  valid_name "${output}" || fail "bad output name '${output}'"
+  valid_mode "${mode}" || fail "bad mode '${mode}'"
+  backend >/dev/null || fail "no way to set the outputs here (wlr-randr in labwc, xrandr in Openbox)"
+  real="$(resolve_output "${output}")" || true
+  [[ -n "${real}" ]] || fail "no output '${output}' is connected"
+  if [[ "${mode}" != auto ]]; then
+    # a mode without a rate is any rate of that size
+    if [[ "${mode}" == *@* ]]; then
+      mode_listed "${mode}" "${real}" || fail "${real} has no mode ${mode}"
+    else
+      mode_codes "${real}" | awk -F@ -v want="${mode}" '$1 == want { found = 1 } END { exit !found }' ||
+        fail "${real} has no mode ${mode}"
+    fi
+  fi
+  save_conf "${output}" "${mode}"
+}
+
+# The command line that makes ${1} (an output) the only one on, at ${2} (a
+# mode or "auto"), for the backend; ${3} is "only" to turn the others off.
+apply_output() {
+  local out="$1" mode="$2" only="$3" other size rate
+  local -a args=()
+  case "$(backend)" in
+  wlr)
+    args=(--output "${out}" --on --pos "0,0")
+    if [[ "${mode}" == auto ]]; then
+      args+=(--preferred)
+    elif [[ "${mode}" == *@* ]]; then
+      args+=(--mode "${mode}Hz")
+    else
+      args+=(--mode "${mode}")
+    fi
+    if [[ "${only}" == only ]]; then
+      while IFS= read -r other; do
+        [[ "${other}" == "${out}" ]] || args+=(--output "${other}" --off)
+      done < <(list_outputs | awk '{ print $1 }')
+    fi
+    wlr-randr "${args[@]}"
+    ;;
+  x11)
+    args=(--output "${out}")
+    if [[ "${mode}" == auto ]]; then
+      args+=(--auto)
+    else
+      size="${mode%%@*}"
+      args+=(--mode "${size}")
+      if [[ "${mode}" == *@* ]]; then
+        rate="${mode#*@}"
+        args+=(--rate "${rate}")
+      fi
+    fi
+    args+=(--pos 0x0)
+    if [[ "${only}" == only ]]; then
+      args+=(--primary)
+      while IFS= read -r other; do
+        [[ "${other}" == "${out}" ]] || args+=(--output "${other}" --off)
+      done < <(list_outputs | awk '{ print $1 }')
+    fi
+    xrandr "${args[@]}"
+    ;;
+  *) return 1 ;;
+  esac
+}
+
+cmd_apply() {
+  local output mode out only=""
+  output="$(conf_value output)"
+  mode="$(conf_value mode)"
+  if [[ "${output}" == auto && "${mode}" == auto ]]; then
+    return 3
+  fi
+  backend >/dev/null || {
+    echo "retrobox-display: no way to set the outputs here" >&2
+    return 1
+  }
+
+  if [[ "${output}" != auto ]]; then
+    out="$(resolve_output "${output}")" || true
+    if [[ -z "${out}" ]]; then
+      echo "retrobox-display: output ${output} is not connected: using the session's own pick" >&2
+      output=auto
+      mode=auto # its mode belonged to a screen that is not there
+    else
+      only=only
+    fi
+  fi
+  if [[ "${output}" == auto ]]; then
+    [[ "${mode}" != auto ]] || return 3
+    out="$(default_output)" || true
+    [[ -n "${out}" ]] || {
+      echo "retrobox-display: no output is on" >&2
+      return 1
+    }
+  fi
+
+  if [[ "${mode}" != auto ]]; then
+    local listed=0
+    if [[ "${mode}" == *@* ]]; then
+      mode_listed "${mode}" "${out}" && listed=1
+    else
+      mode_codes "${out}" | awk -F@ -v want="${mode}" '$1 == want { found = 1 } END { exit !found }' && listed=1
+    fi
+    if ((listed == 0)); then
+      echo "retrobox-display: ${out} has no mode ${mode}: using its preferred one" >&2
+      mode=auto
+    fi
+  fi
+
+  apply_output "${out}" "${mode}" "${only}" || {
+    echo "retrobox-display: could not set ${out} to ${mode}" >&2
+    return 1
+  }
+  echo "retrobox-display: ${out} ${mode}${only:+ (the only output on)}"
+}
+
+case "${1:-}" in
+available) cmd_available ;;
+outputs) cmd_outputs ;;
+modes)
+  [[ $# -le 2 ]] || usage 2 >&2
+  cmd_modes "${2:-auto}"
+  ;;
+get) cmd_get ;;
+set)
+  [[ $# -eq 3 ]] || usage 2 >&2
+  cmd_set "$2" "$3"
+  ;;
+apply) cmd_apply ;;
+-h | --help) usage 0 ;;
+*) usage 2 >&2 ;;
+esac

@@ -50,6 +50,8 @@ jobs:
         run: .github/scripts/ci-scripts-test.sh
       - name: Smoke test
         run: tests/smoke-test.sh
+      - name: Display test (main screen and resolution)
+        run: tests/display-test.sh
       - name: Root-mode test (the package's setup)
         run: sudo tests/root-mode-test.sh
       - name: Update test (retrobox-update, fake GitHub API)

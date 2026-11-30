@@ -13,16 +13,25 @@
 #   internal_output = eDP-1
 #   external_output = HDMI-A-1
 #
-# The resolution is whatever the kernel command line forces, if anything:
+# The main screen and its resolution can be chosen in EmulationStation (System
+# settings: VIDEO OUTPUT and VIDEO MODE; libexec/retrobox-display keeps the
+# choice): `start` applies it before Retrobox starts. A chosen output is the
+# only one left on, a chosen mode goes on whichever output is on; with no
+# choice, `start` does what the toggle does.
+#
+# Otherwise the resolution is whatever the kernel command line forces, if anything:
 # `video=HDMI-A-1:1280x720@60` in GRUB_CMDLINE_LINUX_DEFAULT makes this
 # output use 1280x720 at 60 Hz here as well (and with no refresh rate, the
 # highest one at that size). Without such a `video=`, the screen's preferred
 # mode is used. Nothing else configures it.
 #
-# Usage: retrobox-switch-display [toggle|mode]
+# Usage: retrobox-switch-display [toggle|mode|start]
 #   toggle   switch between the internal panel and the external screen
 #   mode     only apply the command line's mode to every connected output
 #            (run by labwc's autostart before retrobox starts)
+#   start    pick the output as the toggle does, then apply the screen and mode
+#            chosen in EmulationStation, if any (run by labwc's autostart,
+#            after `mode` and before retrobox starts)
 set -euo pipefail
 
 SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
@@ -32,8 +41,8 @@ readonly SCRIPT_DIR
 # shellcheck source=libexec/retrobox-common.sh
 source "${SCRIPT_DIR}/retrobox-common.sh"
 
-if (($# > 1)) || [[ -n "${1:-}" && "$1" != "toggle" && "$1" != "mode" ]]; then
-  echo "usage: $(basename "$0") [toggle|mode]" >&2
+if (($# > 1)) || [[ -n "${1:-}" && "$1" != "toggle" && "$1" != "mode" && "$1" != "start" ]]; then
+  echo "usage: $(basename "$0") [toggle|mode|start]" >&2
   exit 1
 fi
 
@@ -65,10 +74,30 @@ cmdline_mode() {
   printf '%s' "${result}"
 }
 
-# Turns the output in $1 on, at the command line's mode if there is one.
+# The output the screen choice of EmulationStation names, if it is connected
+# (retrobox-display saves it; "auto" or nothing is not one).
+chosen_output() {
+  local choice
+  choice="$("${SCRIPT_DIR}/retrobox-display" get 2>/dev/null | awk '{ print $1 }')" || return 1
+  [[ -n "${choice}" && "${choice}" != auto ]] && connected "${choice}" && printf '%s' "${choice}"
+}
+
+# The mode chosen in EmulationStation for the output in $1 ("WxH@RHz" or "WxH"),
+# if that is the output it was chosen for.
+chosen_mode() {
+  local output mode
+  read -r output mode < <("${SCRIPT_DIR}/retrobox-display" get 2>/dev/null) || return 0
+  [[ "${output}" == "$1" && -n "${mode}" && "${mode}" != auto ]] || return 0
+  [[ "${mode}" != *@* ]] || mode+="Hz"
+  printf '%s' "${mode}"
+}
+
+# Turns the output in $1 on, at the mode chosen for it in EmulationStation, else
+# at the command line's mode if there is one.
 turn_on() {
   local mode
-  mode="$(cmdline_mode "$1")"
+  mode="$(chosen_mode "$1")"
+  [[ -n "${mode}" ]] || mode="$(cmdline_mode "$1")"
   if [[ -n "${mode}" ]]; then
     wlr-randr --output "$1" --on --mode "${mode}" --pos 0,0
   else
@@ -114,6 +143,18 @@ if [[ "${1:-}" == "mode" ]]; then
     mode="$(cmdline_mode "${name}")"
     [[ -z "${mode}" ]] || wlr-randr --output "${name}" --mode "${mode}"
   done
+  exit 0
+fi
+
+# start: with a chosen output, retrobox-display does it all (only that output
+# on, at the chosen mode); else the output is picked as below, and then a
+# chosen mode is applied to the one that is on.
+if [[ "${1:-}" == "start" ]]; then
+  if ! chosen_output >/dev/null; then
+    "${BASH_SOURCE[0]}" toggle || true
+  fi
+  "${SCRIPT_DIR}/retrobox-display" apply >/dev/null || [[ $? -eq 3 ]] ||
+    echo "retrobox-switch-display: the screen chosen in EmulationStation could not be applied" >&2
   exit 0
 fi
 

@@ -92,7 +92,8 @@ build() {
 ## retrobox-system-settings
 stage="$(new_package retrobox-system-settings)"
 add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-update libexec/retrobox-polkit-rule \
-  libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt share/releases.d
+  libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt libexec/retrobox-display \
+  share/releases.d
 # the polkit action of retrobox-settings-helper (Debian's keyboard and language, with pkexec)
 mkdir -p "${stage}/usr/share/polkit-1/actions"
 sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
@@ -133,7 +134,8 @@ control "${stage}" retrobox-system-settings "bash, systemd" \
   "Retrobox as the machine's only interface: common part" \
   "What every Retrobox console needs, whichever its session:" \
   "retrobox-system-settings, which sets the system's time zone and keyboard" \
-  "layout from EmulationStation's console mode, retrobox-xdp-dns, XDP's DNS" \
+  "layout and the main screen's resolution from EmulationStation's console" \
+  "mode, retrobox-xdp-dns, XDP's DNS" \
   "over TLS on and off (its network settings' toggle), retrobox-update, the" \
   "system's update with Retrobox's packages (the overlay's System page)," \
   "retrobox-polkit-rule, the polkit rule that lets the console's user do that," \
@@ -261,7 +263,7 @@ cp "${ROOT}/share/xsessions/retrobox-openbox.desktop" "${stage}/usr/share/xsessi
 command_link "${stage}" retrobox-openbox-session bin/retrobox-openbox-session
 control "${stage}" retrobox-session-openbox \
   "retrobox-system-settings (= ${VERSION}), openbox, python3, libxfixes3" \
-  "picom, pulseaudio-utils" \
+  "picom, pulseaudio-utils, x11-xserver-utils" \
   "Retrobox as the machine's only interface: Openbox session" \
   "An Openbox (X11) session for a display manager (retrobox-openbox), with" \
   "the picom compositor and Retrobox; a machine adds its own steps in" \

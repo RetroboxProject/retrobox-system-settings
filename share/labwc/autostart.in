@@ -4,6 +4,11 @@
 # first and synchronously so retrobox starts on the final resolution.
 @LABWC_DIR@/libexec/retrobox-switch-display mode
 
+# The display output (internal panel or external screen) and the screen and
+# resolution chosen in EmulationStation, also before retrobox starts: it must
+# find its final screen, and a choice is applied when the session starts again.
+@LABWC_DIR@/libexec/retrobox-switch-display start
+
 # Report the environment labwc sets up for its children to
 # retrobox-session-labwc, which starts retrobox outside labwc's process
 # tree and needs it (DISPLAY for Ryujinx/Eden, XDG_SESSION_TYPE, ...).
@@ -21,9 +26,6 @@ systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber.service
 
 # Headphones in the analog jack: analog duplex profile; out: HDMI.
 @LABWC_DIR@/libexec/retrobox-audio-jack &
-
-# Pick the active display output for the gaming session.
-@LABWC_DIR@/libexec/retrobox-switch-display &
 
 # Park the mouse pointer in the bottom-right corner, out of the way.
 @LABWC_DIR@/libexec/mouse-hide &

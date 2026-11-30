@@ -6,6 +6,7 @@
 #   retrobox-system-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
 #   retrobox-system-settings locale get | list | set LANGUAGE
 #   retrobox-system-settings update available | run [--allow-prereleases]
+#   retrobox-system-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
 #
 # This is the program retrobox-core's README asks for ("Console mode and the
 # system's settings"): install.sh points [core] system_settings at it, and
@@ -29,6 +30,17 @@
 # says (exit status 0) whether it can, here: retrobox-update installed where
 # the polkit action expects it, pkexec and apt.
 #
+# display is the main screen and its resolution (libexec/retrobox-display, which
+# says how: wlr-randr in the labwc session, xrandr in the Openbox one): outputs
+# lists the connected ones ("<name> <description>"), modes the output's
+# ("<WxH@Hz> <description>"; no OUTPUT or auto: the one in use), get prints the
+# saved choice ("<output> <mode>", auto for either) and set saves one (output
+# and mode may be auto). Nothing changes on screen until the session starts
+# again: restart does it, as batocera does when the menu closes (labwc:
+# retrobox-session-labwc --restart; Openbox: it ends, and the display manager
+# logs the console's user in again). available says (exit status 0) whether
+# this session can read and set its outputs. No root is involved.
+#
 # A language is a locale's language and territory (es_ES), from the locales
 # the system has (localectl list-locales: on Debian, the ones generated from
 # /etc/locale.gen); only UTF-8 ones are offered, and set as LANG.
@@ -50,6 +62,9 @@ SETTINGS_HELPERS="${RETROBOX_SETTINGS_HELPERS:-/opt/retrobox/libexec/retrobox-se
 # where the package and install.sh put retrobox-update (root's, for pkexec)
 UPDATERS="${RETROBOX_UPDATERS:-/opt/retrobox/bin/retrobox-update /usr/local/libexec/retrobox-system-settings/retrobox-update}"
 LOCALTIME="${RETROBOX_LOCALTIME:-/etc/localtime}"
+SELF_DIR="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+# the screen tool and the session's restart, next to this program's tree (bin/ -> libexec/)
+DISPLAY_TOOL="${RETROBOX_DISPLAY_TOOL:-${SELF_DIR}/../libexec/retrobox-display}"
 LOCALE_FILES="${RETROBOX_LOCALE_FILES:-/etc/default/locale /etc/locale.conf}"
 
 fail() {
@@ -270,6 +285,33 @@ update_run() {
   esac
 }
 
+## Display --------------------------------------------------------------------
+
+# retrobox-display, which does the work and prints "Error: <why>" itself.
+display_tool() {
+  [[ -x "${DISPLAY_TOOL}" ]] || fail "cannot change the screen: retrobox-display is not installed (${DISPLAY_TOOL})"
+  "${DISPLAY_TOOL}" "$@"
+}
+
+# Starts the console's session over so that it applies the saved screen and
+# mode before Retrobox starts. The labwc session has its own restart (labwc
+# ends and the service starts it again); in the Openbox one the X session
+# ends and the display manager logs the console's user in again.
+display_restart() {
+  local labwc_session
+  if pgrep -u "$(id -u)" -x labwc >/dev/null 2>&1; then
+    labwc_session="${SELF_DIR}/retrobox-session-labwc"
+    [[ -x "${labwc_session}" ]] || labwc_session="$(command -v retrobox-session-labwc 2>/dev/null || true)"
+    [[ -n "${labwc_session}" ]] || fail "cannot restart the session: retrobox-session-labwc is not installed"
+    "${labwc_session}" --restart || fail "cannot restart the labwc session"
+  elif pgrep -u "$(id -u)" -x openbox >/dev/null 2>&1; then
+    have openbox || fail "cannot restart the session: openbox is not installed"
+    openbox --exit || fail "cannot end the Openbox session"
+  else
+    fail "cannot restart the session: it is not a Retrobox labwc or Openbox session"
+  fi
+}
+
 ## Command line ---------------------------------------------------------------
 
 case "${1:-} ${2:-}" in
@@ -287,6 +329,12 @@ case "${1:-} ${2:-}" in
   [[ $# -eq 2 || ($# -eq 3 && "$3" == --allow-prereleases) ]] || usage 2
   update_run "${@:3}"
   ;;
+"display available") [[ $# -eq 2 ]] || usage 2; display_tool available ;;
+"display outputs") [[ $# -eq 2 ]] || usage 2; display_tool outputs ;;
+"display modes") [[ $# -eq 2 || $# -eq 3 ]] || usage 2; display_tool modes "${3:-auto}" ;;
+"display get") [[ $# -eq 2 ]] || usage 2; display_tool get ;;
+"display set") [[ $# -eq 4 ]] || usage 2; display_tool set "$3" "$4" ;;
+"display restart") [[ $# -eq 2 ]] || usage 2; display_restart ;;
 "-h "* | "--help "*) usage 0 ;;
 *) usage 2 >&2 ;;
 esac

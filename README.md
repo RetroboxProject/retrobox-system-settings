@@ -106,12 +106,13 @@ then press **Win+Shift+R** (or `systemctl restart retrobox-session-labwc`).
 
 ## System settings (console mode)
 
-In console mode (`--console`, which the session scripts always pass), EmulationStation is the machine's only screen — it cannot be quit, its *Quit* menu offers restart, suspend and shut down — so its *System settings* offer the machine's **time zone**, **keyboard layout and variant** and **language**, as batocera's do. Retrobox doesn't set those itself: it runs `bin/retrobox-system-settings`, which `install.sh` links in `~/.local/bin` and points `[core] system_settings` at (the package also puts it in `/usr/bin`, where Retrobox finds it too):
+In console mode (`--console`, which the session scripts always pass), EmulationStation is the machine's only screen — it cannot be quit, its *Quit* menu offers restart, suspend and shut down — so its *System settings* offer the machine's **time zone**, **keyboard layout and variant**, **language** and, in *Display settings*, the **main screen and its resolution** ([below](#resolution)), as batocera's do. Retrobox doesn't set those itself: it runs `bin/retrobox-system-settings`, which `install.sh` links in `~/.local/bin` and points `[core] system_settings` at (the package also puts it in `/usr/bin`, where Retrobox finds it too):
 
 ```
 retrobox-system-settings timezone get | set ZONE
 retrobox-system-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
 retrobox-system-settings locale get | list | set LANGUAGE
+retrobox-system-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
 ```
 
 They are the system's own settings, set with systemd's `timedatectl` and `localectl`, so they end up where the distribution keeps them (`/etc/localtime`; `/etc/default/keyboard` on Debian, which the session reads, and which also sets the text console; `/etc/default/locale` or `/etc/locale.conf`) and are read back from there. The layouts and variants are XKB's (`/usr/share/X11/xkb/rules/evdev.lst`); a new layout keeps the model and options the system had. Debian doesn't let `localed` set the keyboard nor the language (its D-Bus policy, `systemd-localed-read-only.conf`, rejects `SetX11Keyboard` and `SetLocale`), so where there is a `/etc/default/keyboard` or a `/etc/default/locale` the program runs `libexec/retrobox-settings-helper` as root with `pkexec` instead: it only changes `XKBLAYOUT` and `XKBVARIANT` there, to a layout and variant XKB lists, or `LANG`, to a UTF-8 locale the system has. It has its own polkit action, `org.retroboxproject.system-settings.set`, which names a root-owned copy of it: the package's, or the one `install.sh` puts in `/usr/local/libexec/retrobox-system-settings/` (with the action in `/usr/share/polkit-1/actions/`; `--uninstall` removes both). It needs `pkexec` (`apt install pkexec`). A language is a locale's language and territory (`es_ES`), set as `LANG`; only the system's UTF-8 locales are offered (`localectl list-locales`), so on Debian a language must be generated first (add `es_ES.UTF-8 UTF-8` to `/etc/locale.gen` and run `sudo locale-gen`, or `sudo dpkg-reconfigure locales`). EmulationStation offers the ones it has a translation for and follows the system's language. A new time zone applies at once; a new keyboard layout or language when the session starts again, which EmulationStation offers. No password is asked: the polkit rule below lets your user do these three things. When it can't (no systemd, no rule), EmulationStation shows why.
@@ -170,7 +171,27 @@ RETROBOX_AUDIO_HDMI_PROFILE=output:hdmi-stereo
 
 ## Resolution
 
-The session runs at whatever the kernel command line forces, and at nothing else's say. To limit it to 1280x720 at 60 Hz, add `video=CONNECTOR:1280x720@60` to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub` (`sudo update-grub`, reboot); connector names are in `/sys/class/drm/card*-*/status` (e.g. `HDMI-A-2`). labwc's autostart applies that mode before Retrobox starts, and Win+P keeps it. Without a `video=`, the screen's preferred mode is used.
+In console mode, EmulationStation's *System settings* offer **VIDEO OUTPUT** (the main screen) and **VIDEO MODE** (its resolution and refresh rate), as batocera's do, in both sessions: the labwc one (`wlr-randr`) and the Openbox one (`xrandr`). They are the front end of `retrobox-system-settings display`, which runs `libexec/retrobox-display`:
+
+```
+retrobox-system-settings display available            exit 0 if this session's outputs can be read and set
+retrobox-system-settings display outputs              the connected outputs: "<name> <description>"
+retrobox-system-settings display modes [OUTPUT]       its modes: "<WxH@Hz> <description>" (no OUTPUT or auto: the one in use)
+retrobox-system-settings display get                  the saved choice: "<output> <mode>", auto for either
+retrobox-system-settings display set OUTPUT MODE      saves it (either may be auto); refuses an output or mode that isn't there
+retrobox-system-settings display restart              starts the session over
+```
+
+Like batocera, **nothing changes while the menu is open**: the choice is saved, and when the menu is left the session restarts and applies it before Retrobox starts, so EmulationStation (and every game after it) starts on the final screen and mode. The restart is the session's own: in labwc `retrobox-session-labwc --restart` (labwc ends and the session script starts it again; `[advanced] labwc_on_quit` plays no part); in Openbox the X session ends and the display manager logs the console's user in again (lightdm's `autologin-session`, as set up for this session). No root and no password.
+
+- Only **one screen** is managed, the main one. A chosen output is the only one left on (at 0,0; in X11 it also becomes the primary), so on a laptop with an external screen this is also how the screen to use is chosen. With **AUTO** as the output nothing else is touched: the session's own pick (labwc: internal panel, or the external screen when there is one, see Win+P; Openbox: the X server's primary) stays, and a chosen mode goes on it. With **AUTO** as the mode, the output's preferred one is used.
+- The choice is `output=` and `mode=` in `~/.config/retrobox/display.conf`, written by `display set` and by nothing else (a hand-written file works too). A saved output that isn't connected any more (an unplugged screen) is skipped with a note in the session log, and so is a mode its output doesn't offer (another monitor): the session's own pick and the preferred mode are used instead, and the choice stays in the file for when the screen is back.
+- A mode is `WxH@Hz`: the refresh rate as `wlr-randr` or `xrandr` print it (`1920x1080@59.940002`, `1920x1080@60.00`), biggest first. Interlaced X11 modes are not offered.
+- **Win+P** (labwc) still switches between the internal panel and the external screen; going to a screen uses the mode chosen for it, if it is the chosen one, until the session starts again, which applies the saved choice.
+- The labwc session applies it from its autostart (`retrobox-switch-display start`, after the kernel command line's mode, below); the Openbox one from `retrobox-openbox-autostart`, before anything is drawn.
+- Exit status of `retrobox-display apply` (what the session scripts run): 0 applied, 3 nothing was chosen, 1 failed (reported in the session log, and the session goes on).
+
+Without a `display.conf`, the session runs at whatever the kernel command line forces, and at nothing else's say. To limit it to 1280x720 at 60 Hz, add `video=CONNECTOR:1280x720@60` to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub` (`sudo update-grub`, reboot); connector names are in `/sys/class/drm/card*-*/status` (e.g. `HDMI-A-2`). labwc's autostart applies that mode first, and Win+P keeps it. Without a `video=`, the screen's preferred mode is used. What EmulationStation saves overrides this.
 
 ## Configuration
 
@@ -195,11 +216,11 @@ The session log is `~/.local/state/retrobox/logs/labwc-session.log`; the service
 ```
 install.sh    the installer: --check, install, --uninstall
 bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-system-settings, retrobox-xdp-dns
-libexec/      display switcher, audio jack, mouse-hide, mouse-show, mouse-hide-x11, mouse-show-x11, mouse-cursor-x11,
+libexec/      display switcher, retrobox-display (main screen and mode), audio jack, mouse-hide, mouse-show, mouse-hide-x11, mouse-show-x11, mouse-cursor-x11,
               retrobox-common.sh (settings, keyboard), retrobox-openbox-autostart,
               retrobox-polkit-rule, retrobox-settings-helper, retrobox-volume
 share/        labwc config templates, Openbox's rc.xml, the xsession entry, the polkit action
-tests/        smoke-test.sh (stand-in commands, throwaway HOME)
+tests/        smoke-test.sh (stand-in commands, throwaway HOME), display-test.sh (wlr-randr and xrandr stand-ins)
 packaging/    build-deb.sh (the three packages; .github/workflows/build.yml publishes them)
 ```
 
