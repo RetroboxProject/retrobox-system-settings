@@ -18,7 +18,7 @@ source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh
 # The main screen and resolution chosen in EmulationStation (System settings),
 # applied before anything is drawn on it: Retrobox must start on the final mode.
 # Exit status 3 is "nothing was chosen"; a failure is reported and left alone.
-"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-display" apply \
+"$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-display" start \
   || [[ $? -eq 3 ]] || echo "display: the screen chosen in EmulationStation could not be applied"
 
 # Hide the mouse cursor at session start (for good, not until the next motion): the

@@ -329,7 +329,7 @@ check_dependencies() {
     MISSING_OPTIONAL+=(dbus-user-session)
   fi
   ((tty == 1)) || check_required kbd "chvt (to boot on tty${tty})" chvt
-  check_optional wlr-randr wlr-randr "Win+P, the display switch" wlr-randr
+  check_optional wlr-randr wlr-randr "the screen and resolution settings" wlr-randr
   check_optional wireplumber wpctl "the volume keys (else pactl or retrobox-overlay)" wpctl
   check_optional xwayland Xwayland "emulators that need X11" Xwayland
   check_optional polkit pkcheck "power off and reboot from the session" pkcheck

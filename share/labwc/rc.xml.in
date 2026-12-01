@@ -5,12 +5,6 @@
   <keyboard>
     <!-- labwc's default keybinds first, so the ones below can override them -->
     <default/>
-    <!-- Switch display output -->
-    <keybind key="W-p">
-      <action name="Execute">
-        <command>@LABWC_DIR@/libexec/retrobox-switch-display toggle</command>
-      </action>
-    </keybind>
     <!-- Restart the session (re-reads the system keyboard) -->
     <keybind key="W-S-r">
       <action name="Execute">

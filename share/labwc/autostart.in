@@ -1,13 +1,9 @@
 # Generated from autostart.in by retrobox-session-labwc - do not edit (re-run install.sh instead).
 
-# The kernel command line's video= mode (see retrobox-switch-display), applied
-# first and synchronously so retrobox starts on the final resolution.
-@LABWC_DIR@/libexec/retrobox-switch-display mode
-
-# The display output (internal panel or external screen) and the screen and
-# resolution chosen in EmulationStation, also before retrobox starts: it must
-# find its final screen, and a choice is applied when the session starts again.
-@LABWC_DIR@/libexec/retrobox-switch-display start
+# The kernel command line's video= mode and the screen and resolution chosen in
+# EmulationStation (retrobox-display), applied first and synchronously so
+# retrobox starts on the final screen and resolution.
+@LABWC_DIR@/libexec/retrobox-display start
 
 # Report the environment labwc sets up for its children to
 # retrobox-session-labwc, which starts retrobox outside labwc's process

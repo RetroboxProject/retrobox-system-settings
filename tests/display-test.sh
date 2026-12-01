@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test of the main screen and resolution (libexec/retrobox-display, `retrobox-system-settings
-# display`, retrobox-switch-display start): stand-in wlr-randr and xrandr that print what the
+# display`): stand-in wlr-randr and xrandr that print what the
 # real ones do and record what they are asked, a throwaway HOME, no compositor, no root.
 #
 #   tests/display-test.sh
@@ -72,7 +72,6 @@ chmod +x "${STUBS}"/*
 mkdir -p "${WORK}/proc"
 SETTINGS="${ROOT}/bin/retrobox-system-settings"
 DISPLAY_TOOL="${ROOT}/libexec/retrobox-display"
-SWITCH="${ROOT}/libexec/retrobox-switch-display"
 export PATH="${STUBS}:${PATH}"
 log() { cat "${STUB_LOG}" 2>/dev/null || true; : >"${STUB_LOG}"; }
 : >"${STUB_LOG}"
@@ -128,23 +127,25 @@ rc=0
 "${DISPLAY_TOOL}" apply 2>"${WORK}/err" >/dev/null || rc=$?
 check "an output that is gone: nothing applied (3), with a note" "3::1" "${rc}:$(log):$(grep -c 'DP-7 is not connected' "${WORK}/err")"
 
-# retrobox-switch-display start
+# start: the kernel command line's video= mode, then the saved choice
 rm -f "${CONF}"
-"${SWITCH}" start
-check "start with nothing chosen is the toggle" "wlr-randr --output HDMI-A-1 --off
-wlr-randr --output eDP-1 --on --preferred --pos 0,0" "$(log)"
+"${DISPLAY_TOOL}" start
+check "start with no choice and no video= does nothing" "" "$(log)"
+echo "quiet video=HDMI-A-1:1280x720@60" >"${RETROBOX_CMDLINE_FILE}"
+"${DISPLAY_TOOL}" start
+check "start applies the video= mode to the output it names" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz" "$(log)"
 "${SETTINGS}" display set HDMI-A-1 1920x1080@59.940002
-"${SWITCH}" start
-check "start with a chosen output leaves the choosing to retrobox-display" \
-  "wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
-"${SWITCH}" toggle
-check "Win+P to an output with no chosen mode: its preferred one" "wlr-randr --output HDMI-A-1 --off
-wlr-randr --output eDP-1 --on --preferred --pos 0,0" "$(log)"
-printf 'output=eDP-1\nmode=1280x720\n' >"${CONF}"
-"${SWITCH}" toggle
-check "Win+P to an output keeps the mode chosen for it" "wlr-randr --output HDMI-A-1 --off
-wlr-randr --output eDP-1 --on --mode 1280x720 --pos 0,0" "$(log)"
+"${DISPLAY_TOOL}" start
+check "start applies video= first, the saved choice after it" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
+wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
+printf 'output=eDP-1\nmode=800x600\n' >"${CONF}"
+"${DISPLAY_TOOL}" start 2>/dev/null && pass "start goes on when the saved choice is unusable (a mode it lacks falls back to the preferred one)" || fail "start failed"
+log >/dev/null
+printf 'output=DP-7\nmode=auto\n' >"${CONF}"
+"${DISPLAY_TOOL}" start 2>/dev/null && pass "start exits 0 when the chosen output is gone (nothing to apply)" || fail "start failed with an unplugged output"
+log >/dev/null
 rm -f "${CONF}"
+echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
 
 # --- X11 (Openbox) ----------------------------------------------------------------------
 unset WAYLAND_DISPLAY
@@ -162,6 +163,10 @@ check "a chosen output is the only one on and the primary" \
 "${DISPLAY_TOOL}" apply >/dev/null
 check "a mode on the primary, no other output touched" "xrandr --output HDMI-1 --mode 1280x720 --rate 60.00 --pos 0x0" "$(log)"
 rm -f "${CONF}"
+echo "quiet video=HDMI-1:1280x720@60" >"${RETROBOX_CMDLINE_FILE}"
+"${DISPLAY_TOOL}" start
+check "start on X11 does not apply video= (the X server takes the kernel's mode)" "" "$(log)"
+echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
 
 # xrandr is never used in a Wayland session, whatever DISPLAY says (Xwayland's outputs are fake)
 export WAYLAND_DISPLAY=wayland-0

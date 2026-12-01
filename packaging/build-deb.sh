@@ -148,7 +148,7 @@ build "${stage}" retrobox-system-settings
 ## retrobox-session-labwc
 stage="$(new_package retrobox-session-labwc)"
 add "${stage}" install.sh bin/retrobox-session-labwc libexec/mouse-hide libexec/mouse-show \
-  libexec/retrobox-audio-jack libexec/retrobox-switch-display libexec/retrobox-session-config share/labwc
+  libexec/retrobox-audio-jack libexec/retrobox-session-config share/labwc
 mkdir -p "${stage}/usr/share/doc/retrobox-session-labwc/examples"
 cp "${ROOT}/share/examples/session-labwc.ini" "${stage}/usr/share/doc/retrobox-session-labwc/examples/"
 command_link "${stage}" retrobox-session-install install.sh

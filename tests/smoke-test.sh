@@ -111,7 +111,7 @@ grep -q '^ExecStopPost=+-/bin/sh -c .*list-jobs.*retrobox-session-labwc.service 
 install_sh --check --tty 8 >/dev/null 2>&1 || fail "check fails after the install"
 [[ -x "${DATA}/install.sh" && -x "${DATA}/bin/retrobox-session-labwc" ]] || fail "tree not copied"
 grep -q 'labwc_tty = 8' "${HOME}/.config/retrobox/retrobox.ini.d/50-labwc.ini" || fail "tty not written"
-grep -q "${DATA}/libexec/retrobox-switch-display" "${HOME}/.config/retrobox/session-labwc/autostart" || fail "autostart not rendered"
+grep -q "${DATA}/libexec/retrobox-display start" "${HOME}/.config/retrobox/session-labwc/autostart" || fail "autostart not rendered"
 grep -q "<command>foot</command>" "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "terminal not rendered"
 grep -q "${WORK}/core/bin/retrobox-screenshot" "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "screenshot not rendered"
 grep -q '@DEFAULT_AUDIO_SOURCE@' "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "wpctl placeholder was clobbered"
@@ -362,22 +362,22 @@ else
 fi
 SH
 chmod +x "${STUBS}/wlr-randr"
-DISPLAY_SH="${ROOT}/libexec/retrobox-switch-display"
-randr_with() { # randr_with CMDLINE ARG: what wlr-randr was asked to do
+DISPLAY_SH="${ROOT}/libexec/retrobox-display"
+randr_with() { # randr_with CMDLINE ARG: what wlr-randr was asked to do by `retrobox-display ARG`
   : >"${RANDR_LOG}"
   printf '%s\n' "$1" >"${WORK}/cmdline"
-  RETROBOX_CMDLINE_FILE="${WORK}/cmdline" "${DISPLAY_SH}" "$2" >/dev/null 2>&1 || true
+  RETROBOX_DISPLAY_BACKEND=wlr RETROBOX_CMDLINE_FILE="${WORK}/cmdline" "${DISPLAY_SH}" "$2" >/dev/null 2>&1 || true
   cat "${RANDR_LOG}"
 }
-[[ "$(randr_with 'quiet video=HDMI-A-2:1280x720@60' mode)" == "--output HDMI-A-2 --mode 1280x720@60Hz" ]] || fail "video= not applied"
-[[ -z "$(randr_with 'quiet video=HDMI-A-1:1280x720@60' mode)" ]] || fail "video= of another connector applied"
-[[ -z "$(randr_with 'quiet video=efifb:off' mode)" ]] || fail "a non-mode video= applied"
-[[ "$(randr_with 'video=HDMI-A-2:1280x720' mode)" == "--output HDMI-A-2 --mode 1280x720" ]] || fail "video= without refresh"
-[[ "$(randr_with 'video=1280x720@50 video=HDMI-A-2:1024x768@60e' mode)" == "--output HDMI-A-2 --mode 1024x768@60Hz" ]] || fail "last video= must win, flags ignored"
-[[ "$(randr_with 'video=1280x720-32@50' mode)" == "--output HDMI-A-2 --mode 1280x720@50Hz" ]] || fail "video= without connector"
-[[ "$(randr_with 'quiet video=HDMI-A-2:1280x720@60' toggle)" == "--output HDMI-A-2 --on --mode 1280x720@60Hz --pos 0,0" ]] || fail "toggle ignores video="
-[[ "$(randr_with 'quiet' toggle)" == "--output HDMI-A-2 --on --preferred --pos 0,0" ]] || fail "no video=: preferred mode expected"
-grep -q 'retrobox-switch-display mode' "${HOME}/.config/retrobox/session-labwc/autostart" || fail "autostart does not apply the mode first"
+[[ "$(randr_with 'quiet video=HDMI-A-2:1280x720@60' start)" == "--output HDMI-A-2 --mode 1280x720@60Hz" ]] || fail "video= not applied"
+[[ -z "$(randr_with 'quiet video=HDMI-A-1:1280x720@60' start)" ]] || fail "video= of another connector applied"
+[[ -z "$(randr_with 'quiet video=efifb:off' start)" ]] || fail "a non-mode video= applied"
+[[ "$(randr_with 'video=HDMI-A-2:1280x720' start)" == "--output HDMI-A-2 --mode 1280x720" ]] || fail "video= without refresh"
+[[ "$(randr_with 'video=1280x720@50 video=HDMI-A-2:1024x768@60e' start)" == "--output HDMI-A-2 --mode 1024x768@60Hz" ]] || fail "last video= must win, flags ignored"
+[[ "$(randr_with 'video=1280x720-32@50' start)" == "--output HDMI-A-2 --mode 1280x720@50Hz" ]] || fail "video= without connector"
+[[ -z "$(randr_with 'quiet' start)" ]] || fail "no video= and no choice: nothing to apply"
+grep -q 'retrobox-display start' "${HOME}/.config/retrobox/session-labwc/autostart" || fail "autostart does not apply the mode first"
+! grep -q 'W-p' "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "Win+P is still bound"
 pass "the resolution follows video= on the kernel command line, and only that"
 
 # --- 11. mouse-hide / mouse-show ----------------------------------------------------------

@@ -15,7 +15,6 @@ systemctl start retrobox-session-labwc     # the gaming session again
 systemctl restart retrobox-session-labwc   # start over (e.g. after a keyboard change)
 ```
 
-- **Win+P** switches the display output (internal panel ⇄ external screen).
 - **Win+Shift+R** restarts the session (it re-reads the system keyboard), **Win+Shift+E** exits labwc and ends it.
 - The mouse pointer is parked in the bottom-right corner when the session starts (see [Mouse pointer](#mouse-pointer)). The volume keys (5% a press, capped at 100%, no distorted boost; through `retrobox-overlay --volume` when the overlay is installed, which can show the volume, else `wpctl` or `pactl`), **Print** (Retrobox screenshot), **Alt+Tab**, **Alt+F4** and **Win+T** (terminal) work as usual.
 
@@ -184,24 +183,17 @@ retrobox-system-settings display restart              starts the session over
 
 Like batocera, **nothing changes while the menu is open**: the choice is saved, and when the menu is left the session restarts and applies it before Retrobox starts, so EmulationStation (and every game after it) starts on the final screen and mode. The restart is the session's own: in labwc `retrobox-session-labwc --restart` (labwc ends and the session script starts it again; `[advanced] labwc_on_quit` plays no part); in Openbox the X session ends and the display manager logs the console's user in again (lightdm's `autologin-session`, as set up for this session). No root and no password.
 
-- Only **one screen** is managed, the main one. A chosen output is the only one left on (at 0,0; in X11 it also becomes the primary), so on a laptop with an external screen this is also how the screen to use is chosen. With **AUTO** as the output nothing else is touched: the session's own pick (labwc: internal panel, or the external screen when there is one, see Win+P; Openbox: the X server's primary) stays, and a chosen mode goes on it. With **AUTO** as the mode, the output's preferred one is used.
+- Only **one screen** is managed, the main one. A chosen output is the only one left on (at 0,0; in X11 it also becomes the primary), so on a laptop with an external screen this is how the screen to use is chosen. With **AUTO** as the output nothing else is touched: every output stays as labwc (or the X server) leaves it, and a chosen mode goes on the one in use (labwc: the first that is on; Openbox: the primary). With **AUTO** as the mode, the output's preferred one is used.
 - The choice is `output=` and `mode=` in `~/.config/retrobox/display.conf`, written by `display set` and by nothing else (a hand-written file works too). A saved output that isn't connected any more (an unplugged screen) is skipped with a note in the session log, and so is a mode its output doesn't offer (another monitor): the session's own pick and the preferred mode are used instead, and the choice stays in the file for when the screen is back.
 - A mode is `WxH@Hz`: the refresh rate as `wlr-randr` or `xrandr` print it (`1920x1080@59.940002`, `1920x1080@60.00`), biggest first. Interlaced X11 modes are not offered.
-- **Win+P** (labwc) still switches between the internal panel and the external screen; going to a screen uses the mode chosen for it, if it is the chosen one, until the session starts again, which applies the saved choice.
-- The labwc session applies it from its autostart (`retrobox-switch-display start`, after the kernel command line's mode, below); the Openbox one from `retrobox-openbox-autostart`, before anything is drawn.
-- Exit status of `retrobox-display apply` (what the session scripts run): 0 applied, 3 nothing was chosen, 1 failed (reported in the session log, and the session goes on).
+- Both sessions apply it with `retrobox-display start` before anything is drawn: labwc's autostart, and `retrobox-openbox-autostart` for Openbox. It first applies the kernel command line's `video=` mode (labwc only, below), then the saved choice.
+- Exit status of `retrobox-display apply`: 0 applied, 3 nothing was chosen, 1 failed. `start` (what the session scripts run) reports a failure in the session log and the session goes on.
 
-Without a `display.conf`, the session runs at whatever the kernel command line forces, and at nothing else's say. To limit it to 1280x720 at 60 Hz, add `video=CONNECTOR:1280x720@60` to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub` (`sudo update-grub`, reboot); connector names are in `/sys/class/drm/card*-*/status` (e.g. `HDMI-A-2`). labwc's autostart applies that mode first, and Win+P keeps it. Without a `video=`, the screen's preferred mode is used. What EmulationStation saves overrides this.
+Without a `display.conf`, no screen is chosen for you and the resolution is whatever the kernel command line forces, if anything. To limit it to 1280x720 at 60 Hz, add `video=CONNECTOR:1280x720@60` to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub` (`sudo update-grub`, reboot); connector names are in `/sys/class/drm/card*-*/status` (e.g. `HDMI-A-2`). `retrobox-display start` applies that mode to the output it names (labwc starts every output on its preferred one). Without a `video=`, the screen's preferred mode is used. What EmulationStation saves overrides this.
 
 ## Configuration
 
-In any `retrobox.ini` layer (`/etc/retrobox`, `~/.config/retrobox`, their `retrobox.ini.d/`), only when the guess is wrong (outputs from `wlr-randr`):
-
-```ini
-[labwc]
-internal_output = eDP-1         ; default: the first eDP/LVDS/DSI output
-external_output = HDMI-A-1      ; default: the first other output
-```
+The screen and resolution are chosen in EmulationStation ([Resolution](#resolution)); there is nothing to set here for them.
 
 When Retrobox quits normally (exit status 0) the machine powers off; a crash, Win+Shift+E or a restart never do. That is the default of `./install.sh`; `--on-quit shell` just ends the service instead, so the TTY shows its login prompt (the choice lives in `~/.config/retrobox/session-labwc/on_quit`, and a re-run keeps it unless you give the option again).
 

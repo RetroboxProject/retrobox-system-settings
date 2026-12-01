@@ -11,18 +11,23 @@
 #   retrobox-display get                  the saved choice: "<output> <mode>", "auto" for either
 #   retrobox-display set OUTPUT MODE      saves the choice (OUTPUT and MODE may be "auto")
 #   retrobox-display apply                applies the saved choice to the running session
+#   retrobox-display start                what the session scripts run before Retrobox starts: the
+#                                         kernel command line's video= mode (labwc only), then `apply`
+#
+# Nothing else decides which screen is used: with no saved choice every output
+# stays as the compositor (or the X server) leaves it, and the resolution is
+# whatever the kernel command line forces with video=, if anything.
 #
 # Only one screen is managed (the main one, as batocera does for its first
 # one). The choice is two keys of ~/.config/retrobox/display.conf (output=,
 # mode=): `set` writes them, nothing else does, and no root is involved. It
 # takes effect when the session starts: the session scripts run `apply` before
-# Retrobox does (labwc's autostart through retrobox-switch-display, Openbox's
-# through retrobox-openbox-autostart), so EmulationStation starts on the final
-# mode. `retrobox-system-settings display restart` starts the session over.
+# Retrobox does (`start`, from labwc's autostart and from
+# retrobox-openbox-autostart), so EmulationStation starts on the final mode. `retrobox-system-settings display restart` starts the session over.
 #
 #   * OUTPUT is a connected output (wlr-randr's or xrandr's name), or "auto":
-#     the session's own pick (labwc: retrobox-switch-display's; Openbox: the
-#     X server's primary).
+#     the one in use (labwc: the first that is on; Openbox: the X server's
+#     primary).
 #   * a chosen OUTPUT is the only one left on (it goes to 0,0; on X11 it is
 #     made the primary one). With "auto" no other output is touched.
 #   * MODE is one of that output's modes, "WxH@Hz", or "auto" (its preferred).
@@ -30,7 +35,7 @@
 #     plugged in) or an output that isn't connected is skipped, with a note.
 #
 # `apply` exits 3 when there is nothing saved to apply, 0 when it applied
-# something, 1 when it failed.
+# something, 1 when it failed. `start` exits 0 unless the saved choice failed.
 #
 # Backend: wlr-randr when WAYLAND_DISPLAY is set, else xrandr when DISPLAY is
 # (never xrandr in a Wayland session: it would only see Xwayland's outputs).
@@ -44,6 +49,8 @@ source "$(dirname -- "${SELF}")/retrobox-common.sh"
 
 CONF="${RETROBOX_DISPLAY_CONF:-$(retrobox_user_config_dir)/display.conf}"
 readonly CONF
+CMDLINE_FILE="${RETROBOX_CMDLINE_FILE:-/proc/cmdline}"
+readonly CMDLINE_FILE
 
 fail() {
   echo "Error: $*"
@@ -308,6 +315,53 @@ cmd_apply() {
   echo "retrobox-display: ${out} ${mode}${only:+ (the only output on)}"
 }
 
+# Prints the mode (WxH@RHz, or WxH) the kernel command line forces for the
+# output in $1 with video=[CONNECTOR:]WxH[-BPP][@R][flags]; nothing if none
+# does. A video= without a connector applies to every output; the last one
+# that applies wins.
+cmdline_mode() {
+  local output="$1" arg spec conn w h r result=""
+  local -a args
+  read -r -a args <"${CMDLINE_FILE}" || true
+  for arg in "${args[@]}"; do
+    [[ "${arg}" == video=* ]] || continue
+    spec="${arg#video=}"
+    conn="" r=""
+    if [[ "${spec}" =~ ^([A-Za-z0-9_-]+):([0-9]+)x([0-9]+)(-[0-9]+)?(@([0-9]+))? ]]; then
+      conn="${BASH_REMATCH[1]}" w="${BASH_REMATCH[2]}" h="${BASH_REMATCH[3]}" r="${BASH_REMATCH[6]}"
+    elif [[ "${spec}" =~ ^([0-9]+)x([0-9]+)(-[0-9]+)?(@([0-9]+))? ]]; then
+      w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}" r="${BASH_REMATCH[5]}"
+    else
+      continue
+    fi
+    [[ -z "${conn}" || "${conn}" == "${output}" ]] || continue
+    result="${w}x${h}"
+    [[ -z "${r}" ]] || result+="@${r}Hz"
+  done
+  printf '%s' "${result}"
+}
+
+# labwc starts every output on its preferred mode: the one the kernel command
+# line forces (video=) is applied to each output it names. X11 needs none: the
+# X server takes the kernel's mode.
+apply_cmdline_modes() {
+  local name mode
+  [[ "$(backend 2>/dev/null || true)" == wlr ]] || return 0
+  while IFS= read -r name; do
+    mode="$(cmdline_mode "${name}")"
+    [[ -z "${mode}" ]] || wlr-randr --output "${name}" --mode "${mode}" ||
+      echo "retrobox-display: could not set ${name} to ${mode} (video= on the kernel command line)" >&2
+  done < <(list_outputs | awk '{ print $1 }')
+}
+
+cmd_start() {
+  local rc=0
+  apply_cmdline_modes
+  cmd_apply || rc=$?
+  [[ "${rc}" -eq 3 ]] && rc=0
+  return "${rc}"
+}
+
 case "${1:-}" in
 available) cmd_available ;;
 outputs) cmd_outputs ;;
@@ -321,6 +375,7 @@ set)
   cmd_set "$2" "$3"
   ;;
 apply) cmd_apply ;;
+start) cmd_start ;;
 -h | --help) usage 0 ;;
 *) usage 2 >&2 ;;
 esac
