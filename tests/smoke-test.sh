@@ -613,6 +613,10 @@ PATH="${OB}/bin:${PATH}" "${ROOT}/libexec/mouse-show-x11" || fail "mouse-show-x1
 grep -qx 'mouse-cursor show' "${OB_LOG}" || fail "mouse-show-x11 does not show the cursor: $(cat "${OB_LOG}")"
 grep -q '20-fails failed (status 3), going on' "${HOME}/.local/state/retrobox/logs/openbox-session.log" || fail "a failing hook is not reported"
 printf '<openbox_config/>\n' >"${OB}/etc/openbox/rc.xml"
+printf '[openbox]\nunredirect = yes\n' >"${OB}/etc/retrobox.ini"
+openbox_session || fail "the Openbox session failed with [openbox] unredirect = yes"
+grep -qx 'picom -b --config /dev/null --backend glx --vsync --unredir-if-possible' "${OB_LOG}" \
+  || fail "[openbox] unredirect = yes does not reach picom: $(cat "${OB_LOG}")"
 printf '[openbox]\ncompositor = none\n' >"${OB}/etc/retrobox.ini"
 openbox_session || fail "the Openbox session failed with the machine's rc.xml"
 grep -q "^openbox --config-file ${OB}/etc/openbox/rc.xml " "${OB_LOG}" || fail "the machine's rc.xml not used"
@@ -638,7 +642,7 @@ for need in env bash; do
   ln -sf "$(PATH="${BASE_PATH}" command -v "${need}")" "${WORK}/bare-x11/${need}"
 done
 expect_fail env PATH="${WORK}/bare-x11" "${ROOT}/libexec/mouse-hide-x11"
-pass "the Openbox session runs session.d, picks its rc.xml, then picom and Retrobox; the mouse is hidden at start"
+pass "the Openbox session runs session.d, picks its rc.xml, then picom (unredirected on request) and Retrobox; the mouse is hidden at start"
 
 # --- 13b. the session's steps: the components', the machine's, the user's ------------------------
 ST="${WORK}/steps"

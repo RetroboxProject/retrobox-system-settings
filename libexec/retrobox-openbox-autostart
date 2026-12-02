@@ -6,7 +6,12 @@
 # translucency over a game, with no config file (a distribution's
 # /etc/xdg/picom.conf turns on shadows and fades, which a console does not
 # want). Its backend is [openbox] compositor in retrobox.ini: glx (the
-# default), xrender, egl, or none for no compositor.
+# default), xrender, egl, or none for no compositor. [openbox] unredirect = yes
+# adds --unredir-if-possible: a fullscreen window with nothing over it (a game)
+# is not composited and presents straight to the screen, which saves a copy
+# and a second vsync per frame on a weak GPU; picom composites again as soon as
+# the overlay opens over it. Off by default: the game's own vsync is then the
+# only thing against tearing.
 #
 # Retrobox runs in the background (with --console: the console mode), if it
 # ends Openbox stays up.
@@ -29,11 +34,17 @@ source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh
 
 backend="$(get_retrobox_setting openbox compositor || true)"
 backend="${backend:-glx}"
+unredirect=()
+case "$(get_retrobox_setting openbox unredirect || true)" in
+yes | true | on | 1) unredirect=(--unredir-if-possible) ;;
+"" | no | false | off | 0) ;;
+*) echo "[openbox] unredirect: unknown value (yes or no): left off" ;;
+esac
 case "${backend}" in
 none) echo "compositor: none" ;;
 glx | xrender | egl)
   if command -v picom >/dev/null 2>&1; then
-    picom -b --config /dev/null --backend "${backend}" --vsync || echo "picom failed (backend ${backend})"
+    picom -b --config /dev/null --backend "${backend}" --vsync "${unredirect[@]}" || echo "picom failed (backend ${backend})"
   else
     echo "compositor: picom is not installed"
   fi
