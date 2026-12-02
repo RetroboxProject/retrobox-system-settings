@@ -25,3 +25,10 @@ systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber.service
 
 # Park the mouse pointer in the bottom-right corner, out of the way.
 @LABWC_DIR@/libexec/mouse-hide &
+
+# Screen off when idle, and the lock screen before a suspend and when idle
+# (retrobox-greeter's retrobox-power-manager; the same step the Openbox session
+# runs, which starts it once and logs to ~/.local/state/retrobox/logs).
+if [ -x /etc/retrobox/session.d/70-retrobox-power-manager ]; then
+  /etc/retrobox/session.d/70-retrobox-power-manager
+fi
