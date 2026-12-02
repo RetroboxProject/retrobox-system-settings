@@ -624,6 +624,34 @@ done
 expect_fail env PATH="${WORK}/bare-x11" "${ROOT}/libexec/mouse-hide-x11"
 pass "the Openbox session runs session.d, picks its rc.xml, then picom and Retrobox; the mouse is hidden at start"
 
+# --- 13b. the session's steps: the components', the machine's, the user's ------------------------
+ST="${WORK}/steps"
+mkdir -p "${ST}/tarballs/greeter/session.d" "${ST}/share/retrobox/components/greeter/session.d" \
+  "${ST}/share/retrobox/components/evil" "${ST}/etc/session.d" "${ST}/home/retrobox/session.d"
+step() { printf '#!/bin/sh\necho "%s $RETROBOX_SESSION" >>"%s"\n' "$2" "${ST}/log" >"$1" && chmod +x "$1"; }
+printf '[component]\nname = greeter\n[session]\nsteps = session.d ; its steps\n' |
+  tee "${ST}/tarballs/greeter/component.ini" >"${ST}/share/retrobox/components/greeter/component.ini"
+printf '[component]\nname = evil\n[session]\nsteps = ../../../etc\n' >"${ST}/share/retrobox/components/evil/component.ini"
+step "${ST}/tarballs/greeter/session.d/70-power" "tarball 70"
+step "${ST}/tarballs/greeter/session.d/80-masked" "masked"
+step "${ST}/share/retrobox/components/greeter/session.d/75-package" "package copy, not read"
+step "${ST}/etc/session.d/50-machine" "machine 50"
+step "${ST}/etc/session.d/70-power" "machine 70"
+ln -s /dev/null "${ST}/home/retrobox/session.d/80-masked"
+step "${ST}/home/retrobox/session.d/60-user" "user 60"
+steps_run() {
+  RETROBOX_COMPONENTS_DIR="${ST}/tarballs" XDG_DATA_DIRS="${ST}/share" RETROBOX_SYSCONFDIR="${ST}/etc" \
+    XDG_CONFIG_HOME="${ST}/home" "${ROOT}/libexec/retrobox-session-steps" "$@"
+}
+steps_run labwc >/dev/null || fail "retrobox-session-steps failed"
+[[ "$(cat "${ST}/log")" == $'machine 50 labwc\nuser 60 labwc\nmachine 70 labwc' ]] || fail "steps: $(cat "${ST}/log")"
+[[ "$(steps_run --list openbox | head -n 1)" == "${ST}/etc/session.d/50-machine" ]] || fail "--list: $(steps_run --list openbox)"
+rm "${ST}/etc/session.d/70-power"
+: >"${ST}/log"
+steps_run openbox >/dev/null
+[[ "$(cat "${ST}/log")" == $'machine 50 openbox\nuser 60 openbox\ntarball 70 openbox' ]] || fail "steps: $(cat "${ST}/log")"
+pass "the session's steps: the components' (a tarball's first), the machine's and the user's, by name; /dev/null masks one"
+
 # --- 14. retrobox-polkit-rule: the same rule for any session ---------------------------------------
 "${ROOT}/libexec/retrobox-polkit-rule" retrobox >"${WORK}/rule" || fail "retrobox-polkit-rule failed"
 grep -q 'subject.user != "retrobox"' "${WORK}/rule" && grep -q 'timedate1.set-timezone' "${WORK}/rule" && grep -q 'login1.power-off' "${WORK}/rule" || fail "rule wrong: $(cat "${WORK}/rule")"

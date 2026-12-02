@@ -81,8 +81,11 @@ for _ in $(seq 1 50); do curl -fs "${BASE}/repos/RetroboxProject/retrobox-core/r
 SYSCONF="${WORK}/etc-retrobox"
 mkdir -p "${SYSCONF}"
 printf 'retrobox-core 1.0\n' >"${WORK}/installed"
+PACKAGES_LISTS="${WORK}/usr-share-releases.d"
+mkdir -p "${PACKAGES_LISTS}"
 run_update() {
   RETROBOX_GITHUB_API="${BASE}" RETROBOX_SYSCONFDIR="${SYSCONF}" RETROBOX_UPDATE_ARCH=arm64 \
+    RETROBOX_PACKAGES_RELEASES_DIRS="${PACKAGES_LISTS}" \
     RETROBOX_UPDATE_TAG_RE='debian13|trixie' RETROBOX_UPDATE_INSTALLED="${WORK}/installed" \
     RETROBOX_UPDATE_STATE_DIR="${WORK}/state" "${UPDATE}" "$@"
 }
@@ -102,6 +105,15 @@ out="$(run_update --download-only "${WORK}/dl2" 2>"${WORK}/log2")" || fail "down
 ! grep -q retrobox-core "${WORK}/log2" || fail "the shipped list was read too"
 pass "a list of /etc/retrobox/releases.d replaces the shipped one, and its named packages come in"
 rm -rf "${SYSCONF}/releases.d"
+
+# --- 2b. a package's list adds its repository, read once ----------------------------------
+printf '# overlay\nRetroboxProject/retrobox-overlay retrobox-overlay\n' >"${PACKAGES_LISTS}/50-retrobox-overlay.list"
+out="$(run_update --download-only "${WORK}/dl2b" 2>"${WORK}/log2b")" || fail "download: $(cat "${WORK}/log2b")"
+[[ "${out}" == "${WORK}/dl2b/RetroboxProject_retrobox-core/retrobox-core_2.0_all.deb"$'\n'"${WORK}/dl2b/RetroboxProject_retrobox-overlay/retrobox-overlay_1.5_arm64.deb" ]] ||
+  fail "packages: ${out}"
+[[ "$(printf '%s\n' "${out}" | grep -c retrobox-overlay)" == 1 ]] || fail "overlay read twice: ${out}"
+pass "a package's list in /usr/share/retrobox/releases.d adds its repository, read once"
+rm -f "${PACKAGES_LISTS}/50-retrobox-overlay.list"
 
 # --- 3. a broken checksum stops everything ------------------------------------------------
 printf '%064d  retrobox-core_2.0_all.deb\n' 0 >"${SITE}/dl/RetroboxProject/retrobox-core/SHA256SUMS"

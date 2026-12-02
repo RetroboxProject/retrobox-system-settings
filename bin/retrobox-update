@@ -8,9 +8,13 @@
 #   1. apt-get update and apt-get dist-upgrade.
 #   2. Retrobox's packages, from the GitHub releases of the repositories in
 #      the lists of share/releases.d (retrobox.list: retrobox-core,
-#      retrobox-system-settings, retrobox-emulationstation...), each replaced
-#      by a list of the same name in /etc/retrobox/releases.d, where a machine
-#      can add its own: for each repository, the newest release, and from it
+#      retrobox-system-settings, retrobox-emulationstation...) and of
+#      /usr/share/retrobox/releases.d (where each component's package adds
+#      its own: 50-retrobox-overlay.list...), each replaced by a list of the
+#      same name in /etc/retrobox/releases.d, where a machine can add its
+#      own; a repository in several lists is read once, where it first
+#      appears (the shipped lists first, then the others, by name). For each repository, the
+#      newest release, and from it
 #      the .deb files of packages that are installed here and newer than what
 #      is installed, checked against the release's SHA256SUMS. Packages that
 #      are not installed are not added, except the ones a list names after
@@ -44,6 +48,8 @@ ESCALATED=0
 SYSCONF="${RETROBOX_SYSCONFDIR:-/etc/retrobox}"
 # the shipped lists: the package's share/releases.d, or install.sh's copy
 LISTS_DIRS="${RETROBOX_RELEASES_DIRS:-${SELF_DIR}/../share/releases.d ${SELF_DIR}/releases.d}"
+# the lists the components' packages install
+PACKAGES_LISTS_DIRS="${RETROBOX_PACKAGES_RELEASES_DIRS:-/usr/share/retrobox/releases.d /usr/local/share/retrobox/releases.d}"
 STATE_DIR="${RETROBOX_UPDATE_STATE_DIR:-/var/lib/retrobox-update}"
 API="${RETROBOX_GITHUB_API:-https://api.github.com}"
 # Release assets that must never be installed.
@@ -114,21 +120,31 @@ APT=(apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-co
 [[ "${RECOMMENDS}" -eq 1 ]] || APT+=(-o APT::Install-Recommends=false)
 
 # lists: the lists to read, one per name: a list of /etc/retrobox/releases.d
-# replaces the shipped one of the same name
+# replaces the shipped one (or the package's) of the same name. The names of
+# the shipped lists come first (retrobox.list: retrobox-core before
+# everything else), then the others, each group in the order of the names.
 lists() {
     local dir list name
-    local -A chosen=()
+    local -A chosen=() shipped=()
     shopt -s nullglob
-    for dir in ${LISTS_DIRS} "${SYSCONF}/releases.d"; do
+    for dir in ${LISTS_DIRS}; do
+        for list in "${dir}"/*.list; do
+            shipped["$(basename -- "${list}")"]=1
+        done
+    done
+    for dir in ${LISTS_DIRS} ${PACKAGES_LISTS_DIRS} "${SYSCONF}/releases.d"; do
         for list in "${dir}"/*.list; do
             chosen["$(basename -- "${list}")"]="${list}"
         done
     done
     shopt -u nullglob
-    # in the order of their names
     while IFS= read -r name; do
         [[ -z "${name}" ]] || printf '%s\n' "${chosen[${name}]}"
-    done < <(printf '%s\n' "${!chosen[@]}" | sort)
+    done < <(
+        for name in "${!chosen[@]}"; do
+            printf '%s %s\n' "${shipped[${name}]:-2}" "${name}"
+        done | sort -k1,1 -k2 | cut -d' ' -f2-
+    )
 }
 
 # api_get URL: the API's answer; when it is not one, why (GitHub's HTTP code
@@ -310,19 +326,39 @@ fetch() {
     [[ "${complete}" -eq 0 ]] || printf '%s\n' "${tag}" "${wanted[@]}" > "${dir}/${repo//\//_}/state"
 }
 
-# releases DIR: fetch for every repository of the lists
-releases() {
-    local dir="$1" list repo
-    local -a all=()
+# repositories: "REPO [PACKAGE...]" lines of every list, each repository
+# once, where it first appears, with the packages every list names for it
+repositories() {
+    local list line repo
+    local -a all=() order=() fields=()
+    local -A packages=()
     mapfile -t all < <(lists)
     for list in "${all[@]}"; do
-        # "REPO [PACKAGE...]"
-        while IFS= read -r repo; do
-            repo="${repo%%#*}"
-            read -r -a fields <<< "${repo}" || true
-            ((${#fields[@]} == 0)) || fetch "${fields[@]:0:1}" "${dir}" "${fields[@]:1}"
+        while IFS= read -r line; do
+            line="${line%%#*}"
+            read -r -a fields <<< "${line}" || true
+            ((${#fields[@]} > 0)) || continue
+            repo="${fields[0]}"
+            if [[ ! -v "packages[${repo}]" ]]; then
+                order+=("${repo}")
+                packages["${repo}"]=""
+            fi
+            ((${#fields[@]} == 1)) || packages["${repo}"]+=" ${fields[*]:1}"
         done < "${list}"
     done
+    for repo in "${order[@]}"; do
+        printf '%s%s\n' "${repo}" "${packages[${repo}]}"
+    done
+}
+
+# releases DIR: fetch for every repository of the lists
+releases() {
+    local dir="$1" line
+    local -a fields=()
+    while IFS= read -r line; do
+        read -r -a fields <<< "${line}"
+        fetch "${fields[0]}" "${dir}" "${fields[@]:1}"
+    done < <(repositories)
 }
 
 if [[ -n "${DOWNLOAD_ONLY}" ]]; then

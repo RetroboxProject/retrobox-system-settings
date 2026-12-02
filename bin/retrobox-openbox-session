@@ -3,13 +3,11 @@
 # started by a display manager (share/xsessions/retrobox-openbox.desktop; e.g.
 # lightdm with autologin-session=retrobox-openbox).
 #
-# Before Openbox, it runs the executables of the session.d folders, in name
-# order (the system's first, then the user's): what the machine's own
-# packages want done at every start, such as defaults for EmulationStation.
-#   /etc/retrobox/session.d/
-#   ~/.config/retrobox/session.d/
-# A failing one is reported and skipped. Like all of Retrobox's configuration,
-# the machine's is in /etc/retrobox and the user's in $XDG_CONFIG_HOME/retrobox.
+# Before Openbox, it runs the session's steps (libexec/retrobox-session-steps:
+# the components', then /etc/retrobox/session.d/, then
+# ~/.config/retrobox/session.d/, in name order): what the components and the
+# machine's own packages want done at every start, such as defaults for
+# EmulationStation. A failing one is reported and skipped.
 #
 # Openbox's rc.xml is the first of:
 #   ~/.config/retrobox/openbox/rc.xml        the user's
@@ -34,14 +32,7 @@ if [[ -d "${USER_BASE}/retrobox-openbox" ]]; then
   echo "${USER_BASE}/retrobox-openbox is not read any more: its session.d and rc.xml go in ${USER_DIR} (session.d/, openbox/rc.xml)"
 fi
 
-for dir in "${SYSCONF}/session.d" "${USER_DIR}/session.d"; do
-  [[ -d "${dir}" ]] || continue
-  for hook in "${dir}"/*; do
-    [[ -f "${hook}" && -x "${hook}" ]] || continue
-    echo "session.d: ${hook}"
-    "${hook}" || echo "session.d: ${hook} failed (status $?), going on"
-  done
-done
+"${SELF_DIR}/libexec/retrobox-session-steps" openbox || echo "session steps failed (status $?), going on"
 
 rc="${USER_DIR}/openbox/rc.xml"
 [[ -f "${rc}" ]] || rc="${SYSCONF}/openbox/rc.xml"

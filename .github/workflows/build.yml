@@ -82,11 +82,14 @@ jobs:
         run: |
           packaging/build-deb.sh "${VERSION}" dist
           for deb in dist/*.deb; do dpkg-deb --info "${deb}"; done
+          packaging/build-tarball.sh "${VERSION}" dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: retrobox-system-settings-debs
-          path: dist/*.deb
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
 
   publish:
     if: github.event_name == 'push' || inputs.version != ''

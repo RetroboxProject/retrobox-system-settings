@@ -48,6 +48,16 @@ Or, on Debian, with the packages of a [release](../../releases) (or `packaging/b
 sudo apt install ./retrobox-system-settings_*_all.deb ./retrobox-session-labwc_*_all.deb
 ```
 
+With a checkout of retrobox-core and no packages, the **component tarball** of a release
+(`retrobox-system-settings-<version>-all.tar.gz`, or `packaging/build-tarball.sh`) goes in its
+`components/` folder: `bin/retrobox --install-component retrobox-system-settings-*.tar.gz`.
+Retrobox then finds `retrobox-system-settings` and `retrobox-update` in it, and its
+`install.sh` (`components/system-settings/install.sh`) sets the labwc session up from there.
+What needs root and a fixed place (the polkit action, `sudoers.d`, the Openbox xsession) only
+comes with the packages. [`component.ini`](component.ini) is how retrobox-core sees this tree
+(what it needs and provides); the packages install it in
+`/usr/share/retrobox/components/system-settings/`.
+
 Every push to `main` publishes a rolling **continuous** pre-release, versioned `X.Y.Z.<UTC timestamp>` (above the last release, below the next one), so each build installs over the previous one. To follow it on a device: `sudo retrobox-update --allow-prereleases`. Real releases are published by hand: run the *build* workflow with a tag (`vX.Y[.Z]`).
 
 | Package | What it has |
@@ -128,7 +138,7 @@ retrobox-xdp-dns on | off | status
 
 ## System update
 
-`retrobox-update` updates a Debian that runs Retrobox as its only interface, in one go: `apt-get update` and `dist-upgrade` (configuration files changed by hand are kept), then Retrobox's own packages, then `apt-get autoremove --purge` and `apt-get clean`. Retrobox has no apt repository yet, so its packages come from the GitHub releases of the repositories in `share/releases.d/retrobox.list` (retrobox-core, this one, retrobox-mangohud, retrobox-emulationstation, retrobox-overlay): the newest release of each, and from it the `.deb` files of the packages that are installed and older, checked against the release's `SHA256SUMS`. A list of the same name in `/etc/retrobox/releases.d/` replaces the shipped one, and other lists there add repositories; after a repository, a list can name packages to install when they are not (`REPO PACKAGE...`). `--allow-prereleases` takes pre-releases too, `--no-apt` only does Retrobox's packages, and `--download-only DIR` only downloads and checks them. Sleep and shutdown are held off while it runs.
+`retrobox-update` updates a Debian that runs Retrobox as its only interface, in one go: `apt-get update` and `dist-upgrade` (configuration files changed by hand are kept), then Retrobox's own packages, then `apt-get autoremove --purge` and `apt-get clean`. Retrobox has no apt repository yet, so its packages come from the GitHub releases of the repositories in `share/releases.d/retrobox.list` (retrobox-core, this one, retrobox-mangohud, retrobox-emulationstation, retrobox-overlay) and in the lists each component's package installs in `/usr/share/retrobox/releases.d/` (`50-retrobox-overlay.list`, `60-retrobox-greeter.list`...), so a component brings its own repository: the newest release of each (a repository in several lists is read once, where it first appears: the shipped lists first, then the others, by name), and from it the `.deb` files of the packages that are installed and older, checked against the release's `SHA256SUMS`. A list of the same name in `/etc/retrobox/releases.d/` replaces the shipped one, and other lists there add repositories; after a repository, a list can name packages to install when they are not (`REPO PACKAGE...`). `--allow-prereleases` takes pre-releases too, `--no-apt` only does Retrobox's packages, and `--download-only DIR` only downloads and checks them. Sleep and shutdown are held off while it runs.
 
 A machine without this package is an ordinary computer, updated the ordinary way.
 
@@ -142,11 +152,21 @@ The `retrobox-system-settings` package also makes sudo show an asterisk for each
 
 For a machine whose display manager logs the console's user in (no TTY service, no `install.sh`): install `retrobox-session-openbox` and choose its session, `retrobox-openbox` (lightdm: `autologin-session=retrobox-openbox`). `retrobox-openbox-session` then:
 
-1. runs the executables of `/etc/retrobox/session.d/`, then `~/.config/retrobox/session.d/`, in name order: what the machine's own packages want done at every start (nx-debian puts EmulationStation's defaults for the Switch there). A failing one is logged and skipped.
+1. runs the [session's steps](#session-steps).
 2. starts Openbox with the first of `~/.config/retrobox/openbox/rc.xml`, `/etc/retrobox/openbox/rc.xml` and this tree's `share/openbox/rc.xml`, which takes the volume keys (`retrobox-volume`) and the power key (left to logind) so that EmulationStation never sees them, and opens every window fullscreen and without borders, as Batocera does (only normal windows: dialogs, menus and splash screens keep their size; the overlay's windows are not managed by Openbox).
 3. once Openbox is up, hides the mouse cursor (the scripts `mouse-hide-x11` and `mouse-show-x11` in `libexec/` hide and show it, through `mouse-cursor-x11`), then starts the picom compositor (vsync, the overlay's translucency; no config file, so no shadows nor fades) and Retrobox. picom's backend is `[openbox] compositor` in `retrobox.ini`: `glx` (the default), `xrender`, `egl`, or `none` for no compositor. If Retrobox ends, Openbox stays up. Missing `unclutter-xfixes` is reported and left alone: the console runs with the cursor visible.
 
 Its log is `~/.local/state/retrobox/logs/openbox-session.log`. With no `install.sh`, nothing writes the polkit rule: the machine writes it, with `retrobox-polkit-rule USER > /etc/polkit-1/rules.d/50-retrobox-console.rules` (power off, reboot, time zone, keyboard, language, the settings helper and the system update for that user). Retrobox finds `retrobox-system-settings` in `/usr/bin`.
+
+## Session steps
+
+Both sessions run `libexec/retrobox-session-steps` at every start (labwc from its autostart, once the compositor is up; Openbox before the window manager): the executables of these folders, in the order of their names, with `RETROBOX_SESSION` set to `labwc` or `openbox`:
+
+1. each component's steps (`[session] steps` of its `component.ini`; retrobox-greeter's power manager, for instance): the components installed from their tarball in retrobox-core's `components/` first, then the packages' (`/usr/share/retrobox/components/`), the first one of each name;
+2. `/etc/retrobox/session.d/`: the machine's (nx-debian puts EmulationStation's defaults for the Switch there);
+3. `~/.config/retrobox/session.d/`: the user's.
+
+A step replaces the one of the same name of a folder above it, and one that is not an executable file (a link to `/dev/null`) takes it away. A failing one is logged and skipped. `retrobox-session-steps --list labwc` prints them in order.
 
 ## Mouse pointer
 
@@ -209,18 +229,19 @@ The session log is `~/.local/state/retrobox/logs/labwc-session.log`; the service
 install.sh    the installer: --check, install, --uninstall
 bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-system-settings, retrobox-xdp-dns
 libexec/      display switcher, retrobox-display (main screen and mode), audio jack, mouse-hide, mouse-show, mouse-hide-x11, mouse-show-x11, mouse-cursor-x11,
-              retrobox-common.sh (settings, keyboard), retrobox-openbox-autostart,
+              retrobox-common.sh (settings, keyboard), retrobox-openbox-autostart, retrobox-session-steps,
               retrobox-polkit-rule, retrobox-settings-helper, retrobox-volume
 share/        labwc config templates, Openbox's rc.xml, the xsession entry, the polkit action
 tests/        smoke-test.sh (stand-in commands, throwaway HOME), display-test.sh (wlr-randr and xrandr stand-ins)
-packaging/    build-deb.sh (the three packages; .github/workflows/build.yml publishes them)
+packaging/    build-deb.sh (the three packages), build-tarball.sh (the component tarball); .github/workflows/build.yml publishes them
+component.ini the component's manifest, for retrobox-core
 ```
 
 The packages put the tree in `/opt/retrobox` (like retrobox-core). What must
 stay in /usr stays there: the `/usr/bin/` symlinks to `/opt/retrobox`, the xsession
 entry (`/usr/share/xsessions`), the polkit action
 (`/usr/share/polkit-1/actions`) and the docs (`/usr/share/doc`). Machine configuration
-(session.d hooks, the machine's rc.xml) lives in `/etc/retrobox` and is not
+(session.d steps, the machine's rc.xml) lives in `/etc/retrobox` and is not
 shipped: it belongs to the machine, not to the package.
 
 ## License

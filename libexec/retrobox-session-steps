@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# retrobox-session-steps SESSION: runs the steps of Retrobox's console
+# sessions (SESSION: labwc or openbox, exported to them as RETROBOX_SESSION),
+# what the components and the machine want done at every start.
+#
+# The steps are the executables of these folders, lowest priority first:
+#   <component>/<steps>          each component's ([session] steps of its
+#                                component.ini): the ones installed from their
+#                                tarball in retrobox-core's components/ (or
+#                                $RETROBOX_COMPONENTS_DIR), then the packages'
+#                                ($XDG_DATA_DIRS/retrobox/components/), the
+#                                first one of each name
+#   /etc/retrobox/session.d/     the machine's
+#   ~/.config/retrobox/session.d/  the user's
+# A step replaces the one of the same name of a folder above it; one that is
+# not an executable file (a link to /dev/null) takes it away. They run in the
+# order of their names; a failing one is reported and skipped.
+#
+#   retrobox-session-steps --list SESSION   prints them instead, in order
+set -euo pipefail
+
+# shellcheck source=libexec/retrobox-common.sh
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh"
+
+LIST=0
+if [[ "${1:-}" == --list ]]; then
+  LIST=1
+  shift
+fi
+SESSION="${1:-}"
+[[ -n "${SESSION}" ]] || {
+  echo "usage: retrobox-session-steps [--list] labwc|openbox" >&2
+  exit 2
+}
+
+# ini_value FILE SECTION KEY: the key's value (the last one), else nothing
+ini_value() {
+  awk -v section="$2" -v key="$3" '
+    /^[ \t]*[;#]/ { next }
+    /^[ \t]*\[/ {
+      name = $0
+      gsub(/^[ \t]*\[[ \t]*|[ \t]*\].*$/, "", name)
+      inside = (name == section)
+      next
+    }
+    inside && index($0, "=") {
+      k = substr($0, 1, index($0, "=") - 1)
+      v = substr($0, index($0, "=") + 1)
+      gsub(/^[ \t]+|[ \t]+$/, "", k)
+      sub(/[ \t]+[;#].*$/, "", v)
+      gsub(/^[ \t]+|[ \t]+$/, "", v)
+      if (k == key) value = v
+    }
+    END { print value }
+  ' "$1"
+}
+
+# components_dirs: where the components are, in retrobox-core's order
+components_dirs() {
+  local root dir data_dirs
+  local -a dirs=() data=()
+  if [[ -n "${RETROBOX_COMPONENTS_DIR:-}" ]]; then
+    IFS=: read -r -a dirs <<<"${RETROBOX_COMPONENTS_DIR}"
+  elif root="$(find_retrobox_root)"; then
+    dirs=("${root}/components")
+  fi
+  data_dirs="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  IFS=: read -r -a data <<<"${data_dirs}"
+  for dir in "${data[@]}"; do
+    dirs+=("${dir}/retrobox/components")
+  done
+  for dir in "${dirs[@]}"; do
+    [[ "${dir}" == /* && -d "${dir}" ]] && printf '%s\n' "${dir}"
+  done
+  return 0
+}
+
+# step_dirs: every folder of steps, lowest priority first
+step_dirs() {
+  local dir manifest name steps
+  local -A seen=()
+  while IFS= read -r dir; do
+    for manifest in "${dir}"/*/component.ini; do
+      [[ -f "${manifest}" ]] || continue
+      name="$(ini_value "${manifest}" component name)"
+      name="${name:-$(basename -- "$(dirname -- "${manifest}")")}"
+      [[ -z "${seen[${name}]:-}" ]] || continue
+      seen["${name}"]=1
+      steps="$(ini_value "${manifest}" session steps)"
+      # relative to the component, never outside it
+      [[ -n "${steps}" && "${steps}" != /* && "/${steps}/" != */../* ]] || continue
+      [[ -d "$(dirname -- "${manifest}")/${steps}" ]] && printf '%s\n' "$(dirname -- "${manifest}")/${steps}"
+    done
+  done < <(components_dirs)
+  printf '%s\n' "$(retrobox_system_config_dir)/session.d" "$(retrobox_user_config_dir)/session.d"
+}
+
+# steps: the steps to run, in order
+steps() {
+  local dir step name
+  local -A chosen=()
+  while IFS= read -r dir; do
+    [[ -d "${dir}" ]] || continue
+    for step in "${dir}"/*; do
+      [[ -e "${step}" || -L "${step}" ]] || continue
+      chosen["$(basename -- "${step}")"]="${step}"
+    done
+  done < <(step_dirs)
+  while IFS= read -r name; do
+    [[ -n "${name}" ]] || continue
+    step="${chosen[${name}]}"
+    [[ -f "${step}" && -x "${step}" ]] && printf '%s\n' "${step}"
+  done < <(printf '%s\n' "${!chosen[@]}" | LC_ALL=C sort)
+  return 0
+}
+
+if ((LIST)); then
+  steps
+  exit 0
+fi
+
+export RETROBOX_SESSION="${SESSION}"
+while IFS= read -r step; do
+  echo "session step: ${step}"
+  "${step}" </dev/null || echo "session step: ${step} failed (status $?), going on"
+done < <(steps)

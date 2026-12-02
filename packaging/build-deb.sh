@@ -93,7 +93,7 @@ build() {
 stage="$(new_package retrobox-system-settings)"
 add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-update libexec/retrobox-polkit-rule \
   libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt libexec/retrobox-display \
-  share/releases.d
+  libexec/retrobox-session-steps share/releases.d
 # the polkit action of retrobox-settings-helper (Debian's keyboard and language, with pkexec)
 mkdir -p "${stage}/usr/share/polkit-1/actions"
 sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
@@ -102,6 +102,10 @@ sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
   "${ROOT}/share/polkit/org.retroboxproject.system-settings.policy.in" \
   >"${stage}/usr/share/polkit-1/actions/org.retroboxproject.system-settings.policy"
 cp "${ROOT}/README.md" "${stage}/usr/share/doc/retrobox-system-settings/"
+# the component's manifest, for retrobox-core (bin/retrobox --components)
+mkdir -p "${stage}/usr/share/retrobox/components/system-settings"
+sed "s/@VERSION@/${VERSION}/" "${ROOT}/component.ini" \
+  >"${stage}/usr/share/retrobox/components/system-settings/component.ini"
 command_link "${stage}" retrobox-system-settings bin/retrobox-system-settings
 command_link "${stage}" retrobox-xdp-dns bin/retrobox-xdp-dns
 command_link "${stage}" retrobox-polkit-rule libexec/retrobox-polkit-rule
