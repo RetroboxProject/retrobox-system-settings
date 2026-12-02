@@ -5,7 +5,9 @@
 #                              (time zone, keyboard), retrobox-polkit-rule,
 #                              retrobox-volume and the shared helpers
 #   retrobox-session-labwc     the labwc session on a TTY (a systemd service set
-#                              up per user: retrobox-session-install --tty N)
+#                              up per user: retrobox-session-install --tty N), or
+#                              for a display manager
+#                              (/usr/share/wayland-sessions/retrobox-labwc.desktop)
 #   retrobox-session-openbox   the Openbox (X11) session for a display manager
 #                              (/usr/share/xsessions/retrobox-openbox.desktop)
 #
@@ -154,8 +156,12 @@ stage="$(new_package retrobox-session-labwc)"
 add "${stage}" install.sh bin/retrobox-session-labwc libexec/mouse-hide libexec/mouse-show \
   libexec/retrobox-audio-jack libexec/retrobox-session-config share/labwc
 mkdir -p "${stage}/usr/share/doc/retrobox-session-labwc/examples"
-cp "${ROOT}/share/examples/session-labwc.ini" "${stage}/usr/share/doc/retrobox-session-labwc/examples/"
+cp "${ROOT}/share/examples/session-labwc.ini" "${ROOT}/share/examples/lightdm-retrobox-labwc.conf" \
+  "${stage}/usr/share/doc/retrobox-session-labwc/examples/"
+mkdir -p "${stage}/usr/share/wayland-sessions"
+cp "${ROOT}/share/wayland-sessions/retrobox-labwc.desktop" "${stage}/usr/share/wayland-sessions/"
 command_link "${stage}" retrobox-session-install install.sh
+command_link "${stage}" retrobox-session-labwc bin/retrobox-session-labwc
 # The TTY is asked with debconf (a dialog on install and on dpkg-reconfigure)
 cat >"${stage}/DEBIAN/templates" <<'TEMPLATES'
 Template: retrobox-session-labwc/tty
@@ -255,7 +261,9 @@ control "${stage}" retrobox-session-labwc \
   "for minimal systems with no display manager. The package sets it up by" \
   "itself, on install, upgrade and dpkg-reconfigure: for the user with uid" \
   "1000 on tty8, or the user and TTY (labwc_user, labwc_tty) of the" \
-  "[advanced] section of /etc/retrobox/retrobox.ini."
+  "[advanced] section of /etc/retrobox/retrobox.ini. With labwc_start =" \
+  "display-manager there, a display manager (LightDM) starts it instead," \
+  "as the Wayland session retrobox-labwc."
 build "${stage}" retrobox-session-labwc
 
 ## retrobox-session-openbox

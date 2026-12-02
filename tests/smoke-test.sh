@@ -341,6 +341,22 @@ touch "${STUB_STATE}/reboot-pending"
 [[ ! -e "${STUB_STATE}/poweroff" ]] || fail "poweroff replaced a reboot already in progress"
 rm -f "${STUB_STATE}/reboot-pending"
 pass "a reboot requested by retrobox is not overridden by the poweroff"
+
+# --- 9b. started by a display manager (retrobox-labwc.desktop): no gaming TTY, its own config ----------
+: >"${RUNS}"
+rm -rf "${XDG_RUNTIME_DIR}/retrobox-session-labwc"
+grep -q '^Exec=/usr/bin/retrobox-session-labwc --display-manager$' "${ROOT}/share/wayland-sessions/retrobox-labwc.desktop" \
+  || fail "the Wayland session does not run --display-manager"
+XDG_VTNR=7 XDG_SESSION_DESKTOP=retrobox-labwc RETROBOX_LABWC_TTY=99 \
+  "${ROOT}/bin/retrobox-session-labwc" --display-manager || fail "session from a display manager failed: $(tail -5 "${RETROBOX_LABWC_LOG}")"
+grep -q "^labwc layout=.* dir=${XDG_RUNTIME_DIR}/retrobox-session-labwc\$" "${RUNS}" \
+  || fail "labwc not started with the config rendered for the session: $(cat "${RUNS}")"
+[[ -s "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" && -s "${XDG_RUNTIME_DIR}/retrobox-session-labwc/rc.xml" ]] \
+  || fail "labwc's config not rendered into the runtime directory"
+grep -q 'started by a display manager (retrobox-labwc, VT 7)' "${RETROBOX_LABWC_LOG}" || fail "the log does not say who started it"
+[[ -e "${STUB_STATE}/poweroff" ]] || fail "no poweroff after a normal quit (the machine's labwc_on_quit, poweroff by default)"
+rm -f "${STUB_STATE}/poweroff"
+pass "a display manager's session needs no gaming TTY (an invalid one is ignored) and renders its own labwc config"
 expect_fail install_sh --on-quit reboot
 "${HOME}/.local/share/retrobox-session-labwc/install.sh" --uninstall >/dev/null 2>&1
 install_sh --tty 8 --no-polkit >/dev/null 2>&1 || fail "install --no-polkit failed"

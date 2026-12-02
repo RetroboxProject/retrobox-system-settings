@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Retrobox (labwc)
+Comment=The Retrobox console: labwc and Retrobox, for a display manager
+Exec=/usr/bin/retrobox-session-labwc --display-manager
+TryExec=/usr/bin/retrobox-session-labwc
+Type=Application
+DesktopNames=Retrobox;labwc;wlroots

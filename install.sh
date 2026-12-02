@@ -45,6 +45,10 @@
 #   labwc_user = neon   the user who plays (else the user with uid 1000)
 #   labwc_tty = 8       the gaming TTY (else 8; --tty wins, as the package's debconf answer does)
 #   labwc_on_quit = poweroff   when Retrobox quits normally: poweroff (else) or shell
+#   labwc_start = service      who starts the session: service (else), the systemd
+#                       service on the TTY; or display-manager, a display manager
+#                       (LightDM) through /usr/share/wayland-sessions/retrobox-labwc.desktop,
+#                       and then no service is set up (one already there is taken away)
 # The service, the polkit rule and the settings helper are written as root,
 # and that is all: nothing is generated in the home of NAME. The service runs
 # this tree where it is (/opt/retrobox for the package) and renders labwc's
@@ -990,7 +994,53 @@ remove_old_system_files_root() {
   fi
 }
 
+# The service, found by its fixed path and its mark: taken away when the
+# session is a display manager's.
+remove_service_root() {
+  local unit
+  unit="$(unit_path)"
+  [[ -f "${unit}" ]] && is_ours "${unit}" || return 0
+  info "Removing ${unit}: the display manager starts the session..."
+  systemctl disable "${UNIT_NAME}" >/dev/null 2>&1 || true
+  rm -f -- "${unit}"
+  daemon_reload
+  if systemctl is-active --quiet "${UNIT_NAME}" 2>/dev/null; then
+    warn "The session started by the service is still running: reboot to leave it to the display manager."
+  fi
+}
+
+# labwc_start = display-manager: the display manager starts the session
+# (retrobox-labwc.desktop), so no service; the polkit rule and the settings
+# helper are the same.
+do_install_root_display_manager() {
+  info "Checking the system..."
+  check_dependencies "${TTY_ARG:-8}"
+  report_keyboard
+  if ((FAILED == 1)); then
+    ((FORCE == 1)) || die "fix what is marked [MISS] above and run it again (or use --force)"
+    warn "Installing anyway (--force)."
+  fi
+  remove_old_system_files_root
+  remove_service_root
+  if ((POLKIT == 1)); then
+    install_polkit_rule
+    install_settings_helper
+  fi
+  ok "Installed. A display manager starts the session of ${USER_NAME}: the Wayland session \"Retrobox (labwc)\" (retrobox-labwc)."
+  info "With LightDM, log ${USER_NAME} into it automatically: autologin-user=${USER_NAME} and autologin-session=retrobox-labwc (example: /usr/share/doc/retrobox-session-labwc/examples/lightdm-retrobox-labwc.conf)."
+}
+
 do_install_root() {
+  local start
+  start="$(machine_setting advanced labwc_start || true)"
+  case "${start:-service}" in
+  service) ;;
+  display-manager)
+    do_install_root_display_manager
+    return
+    ;;
+  *) die "[advanced] labwc_start in /etc/retrobox/retrobox.ini must be service or display-manager, got '${start}'" ;;
+  esac
   if [[ -z "${TTY_ARG}" ]]; then
     TTY_ARG="$(machine_setting advanced labwc_tty || true)"
     TTY_ARG="${TTY_ARG:-8}"

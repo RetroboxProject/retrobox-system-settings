@@ -63,7 +63,7 @@ Every push to `main` publishes a rolling **continuous** pre-release, versioned `
 | Package | What it has |
 |---|---|
 | `retrobox-system-settings` | what every console needs: `retrobox-system-settings`, `retrobox-polkit-rule`, the volume keys' `retrobox-volume` |
-| `retrobox-session-labwc` | the labwc session and its installer (`retrobox-session-install`); it sets itself up on install (below) |
+| `retrobox-session-labwc` | the labwc session and its installer (`retrobox-session-install`); it sets itself up on install (below); also a display manager's Wayland session, `/usr/share/wayland-sessions/retrobox-labwc.desktop` ([below](#labwc-session-from-a-display-manager)) |
 | `retrobox-session-openbox` | the Openbox session and its `/usr/share/xsessions/retrobox-openbox.desktop` |
 
 ### The package sets the session up by itself
@@ -147,6 +147,29 @@ The overlay's *System* page offers it (*Update system*) when `retrobox-system-se
 ### sudo's password prompt
 
 The `retrobox-system-settings` package also makes sudo show an asterisk for each character typed at its password prompt (`Defaults pwfeedback`, in `/etc/sudoers.d/retrobox-pwfeedback`): what an emulator's installer asks in the overlay's task screen (its build dependencies) is typed with a controller or an on-screen keyboard, where nothing on the screen would otherwise say it was taken. It is a configuration file of the package: remove it, or change it, and an upgrade keeps it so.
+
+## labwc session from a display manager
+
+The labwc session can also be started by a display manager instead of the TTY service: LightDM runs
+Wayland sessions on a VT of its own, and its greeter (an X one) is then the machine's lock screen too. With
+[retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter) as LightDM's greeter,
+retrobox-power-manager asks LightDM to lock before a suspend: the greeter comes up on its VT, labwc is left
+alone behind it, and A goes back to it. (No other way to lock a Wayland session into a real greeter: greetd
+and the like only log in.)
+
+1. In the machine's `retrobox.ini` (`/etc/retrobox/retrobox.ini` or a drop-in of `/etc/retrobox/retrobox.ini.d/`):
+   `[advanced] labwc_start = display-manager`, and `sudo dpkg-reconfigure retrobox-session-labwc`. The
+   package then sets up no service (and takes away one it had set up); the polkit rule and the settings
+   helper stay. `labwc_tty` means nothing then.
+2. LightDM logs the user into the session `retrobox-labwc`: `autologin-user=USER`,
+   `autologin-session=retrobox-labwc` (an example, with retrobox-greeter as the greeter:
+   `share/examples/lightdm-retrobox-labwc.conf`, installed in `/usr/share/doc/retrobox-session-labwc/examples/`).
+
+The session runs `retrobox-session-labwc --display-manager`: no gaming TTY to check, and labwc's config is
+rendered into `$XDG_RUNTIME_DIR/retrobox-session-labwc` at every start (as the service does into its runtime
+directory). Everything else is the same: the keyboard, the restart (Win+Shift+R), the session steps, the log
+(`~/.local/state/retrobox/logs/labwc-session.log`). When the session ends LightDM takes over, and with autologin
+it starts it again: keep `labwc_on_quit = poweroff` so that quitting Retrobox powers off.
 
 ## Openbox session
 

@@ -263,6 +263,24 @@ machine >/dev/null 2>&1 || fail "run after uninstall failed"
 [[ "$(sha256sum <"${UNIT}")" == "${want_unit}" && -e "${ENABLED}" && -f "${RULE}" ]] || fail "run after uninstall did not rebuild the same system part"
 pass "uninstall as root takes away the service and the rule only (never a unit that is not ours, never the home); --machine rebuilds them"
 
+# --- 8b. labwc_start = display-manager: no service (one already there goes), the rule stays ----
+cp "${MACHINE_INI}" "${WORK}/machine-ini-saved" 2>/dev/null || : >"${WORK}/machine-ini-saved"
+printf '[advanced]\nlabwc_user = %s\nlabwc_start = display-manager\n' "${TEST_USER}" >"${MACHINE_INI}"
+machine >"${WORK}/out" 2>&1 || fail "--machine with labwc_start = display-manager failed: $(cat "${WORK}/out")"
+[[ ! -e "${UNIT}" && ! -e "${ENABLED}" ]] || fail "a display manager's session still has the service"
+[[ -f "${RULE}" && -x "${RETROBOX_SETTINGS_HELPER}" ]] || fail "the polkit rule or the settings helper went with the service"
+grep -q 'autologin-session=retrobox-labwc' "${WORK}/out" || fail "it does not say how the display manager starts it: $(cat "${WORK}/out")"
+home_untouched "display manager"
+machine >/dev/null 2>&1 || fail "running it again failed"
+[[ ! -e "${UNIT}" ]] || fail "running it again wrote the service"
+printf '[advanced]\nlabwc_user = %s\nlabwc_start = tty\n' "${TEST_USER}" >"${MACHINE_INI}"
+expect_fail machine
+grep -q 'labwc_start' "${WORK}/out" || fail "a wrong labwc_start is not explained: $(cat "${WORK}/out")"
+cp "${WORK}/machine-ini-saved" "${MACHINE_INI}"
+machine >/dev/null 2>&1 || fail "back to the service failed"
+[[ "$(sha256sum <"${UNIT}")" == "${want_unit}" && -e "${ENABLED}" ]] || fail "labwc_start back to the default did not bring the service back"
+pass "labwc_start = display-manager takes the service away and keeps the rule; a wrong value fails; back to service brings it back"
+
 # --- 9. who may run what ----------------------------------------------------------------------
 expect_fail "${INSTALL}" --tty 8
 grep -q 'run it as the user who plays, not as root' "${WORK}/out" || fail "root without --machine or --user not refused"
