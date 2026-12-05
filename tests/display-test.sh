@@ -92,58 +92,138 @@ rc=0
 "${DISPLAY_TOOL}" apply || rc=$?
 check "apply with nothing saved says so (3) and touches nothing" "3:" "${rc}:$(log)"
 
+# keep OUTPUT MODE: a choice already kept (display.conf), as confirm leaves it
+keep() { printf 'output=%s\nmode=%s\n' "$1" "$2" >"${CONF}"; }
+
 "${SETTINGS}" display set HDMI-A-1 1920x1080@59.940002
-check "set saves it" "HDMI-A-1 1920x1080@59.940002" "$("${SETTINGS}" display get)"
-[[ "$(grep -c . "${CONF}")" -eq 3 ]] && pass "display.conf is a comment and two keys" || fail "display.conf: $(cat "${CONF}")"
+check "set saves a new choice" "HDMI-A-1 1920x1080@59.940002" "$("${SETTINGS}" display get)"
+[[ ! -e "${CONF}" && "$(grep -c . "${CONF}.new")" -eq 3 ]] && pass "it waits in display.conf.new (a comment and two keys); nothing is kept yet" \
+  || fail "display.conf.new: $(cat "${CONF}.new" 2>/dev/null)"
+rc=0
+"${DISPLAY_TOOL}" apply || rc=$?
+check "a new choice is not applied before the session starts again" "3:" "${rc}:$(log)"
+rm -f "${CONF}.new"
+
+keep HDMI-A-1 1920x1080@59.940002
 "${DISPLAY_TOOL}" apply >/dev/null
 check "a chosen output is the only one on, at its mode" \
   "wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
 
-"${SETTINGS}" display set auto 1280x720
+keep auto 1280x720
 "${DISPLAY_TOOL}" apply >/dev/null
 check "a mode with the output on auto touches no other output" \
   "wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1280x720" "$(log)"
 
-"${SETTINGS}" display set eDP-1 auto
+keep eDP-1 auto
 "${DISPLAY_TOOL}" apply >/dev/null
-check "an output on its preferred mode" "wlr-randr --output eDP-1 --on --pos 0,0 --preferred --output HDMI-A-1 --off" "$(log)"
+check "an output that was off, on auto: its preferred mode" "wlr-randr --output eDP-1 --on --pos 0,0 --preferred --output HDMI-A-1 --off" "$(log)"
 
+keep HDMI-A-1 auto
+"${DISPLAY_TOOL}" apply >/dev/null
+check "an output that is on, on auto: it keeps the mode the session started with (never the preferred one)" \
+  "wlr-randr --output HDMI-A-1 --on --pos 0,0 --output eDP-1 --off" "$(log)"
+
+echo "quiet video=eDP-1:1280x720@60" >"${RETROBOX_CMDLINE_FILE}"
+keep eDP-1 auto
+"${DISPLAY_TOOL}" apply >/dev/null
+check "an output that was off, on auto: the video= mode for it" \
+  "wlr-randr --output eDP-1 --on --pos 0,0 --mode 1280x720@60Hz --output HDMI-A-1 --off" "$(log)"
+echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
+
+keep eDP-1 auto
 for bad in "HDMI-A-1 800x600" "DP-9 auto" "HDMI-A-1 1920x1080@12" "a;b auto" "HDMI-A-1 \$(id)"; do
   # shellcheck disable=SC2086  # the two words are the point
   out="$("${SETTINGS}" display set ${bad} 2>&1)" && fail "set ${bad} should fail"
   [[ "${out}" == Error:* ]] || fail "set ${bad}: no 'Error:' line: ${out}"
 done
-check "a refused choice saves nothing" "eDP-1 auto" "$("${SETTINGS}" display get)"
+check "a refused choice saves nothing" "eDP-1 auto:no" "$("${SETTINGS}" display get):$([[ -e "${CONF}.new" ]] && echo yes || echo no)"
 pass "set refuses unknown outputs and modes, and anything odd"
+"${SETTINGS}" display set eDP-1 auto
+[[ ! -e "${CONF}.new" ]] && pass "setting the kept choice again leaves nothing to try" || fail "the kept choice went on trial"
 
-# a saved mode the output doesn't have (another screen) falls back to the preferred one
-printf 'output=HDMI-A-1\nmode=800x600\n' >"${CONF}"
+# a saved mode the output doesn't have (another screen) falls back to the session's own
+keep HDMI-A-1 800x600
 "${DISPLAY_TOOL}" apply 2>"${WORK}/err" >/dev/null
-check "a mode the output lacks: preferred, with a note" "wlr-randr --output HDMI-A-1 --on --pos 0,0 --preferred --output eDP-1 --off:1" \
+check "a mode the output lacks: the session's own, with a note" "wlr-randr --output HDMI-A-1 --on --pos 0,0 --output eDP-1 --off:1" \
   "$(log):$(grep -c 'no mode 800x600' "${WORK}/err")"
 # an output that isn't connected is the session's own pick (and its mode is dropped)
-printf 'output=DP-7\nmode=1280x720\n' >"${CONF}"
+keep DP-7 1280x720
 rc=0
 "${DISPLAY_TOOL}" apply 2>"${WORK}/err" >/dev/null || rc=$?
 check "an output that is gone: nothing applied (3), with a note" "3::1" "${rc}:$(log):$(grep -c 'DP-7 is not connected' "${WORK}/err")"
 
-# start: the kernel command line's video= mode, then the saved choice
+# start: the kernel command line's video= mode, then the choice
 rm -f "${CONF}"
 "${DISPLAY_TOOL}" start
 check "start with no choice and no video= does nothing" "" "$(log)"
 echo "quiet video=HDMI-A-1:1280x720@60" >"${RETROBOX_CMDLINE_FILE}"
 "${DISPLAY_TOOL}" start
 check "start applies the video= mode to the output it names" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz" "$(log)"
-"${SETTINGS}" display set HDMI-A-1 1920x1080@59.940002
+keep HDMI-A-1 1920x1080@59.940002
 "${DISPLAY_TOOL}" start
-check "start applies video= first, the saved choice after it" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
+check "start applies video= first, the kept choice after it" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
 wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
-printf 'output=eDP-1\nmode=800x600\n' >"${CONF}"
-"${DISPLAY_TOOL}" start 2>/dev/null && pass "start goes on when the saved choice is unusable (a mode it lacks falls back to the preferred one)" || fail "start failed"
+keep eDP-1 800x600
+"${DISPLAY_TOOL}" start 2>/dev/null && pass "start goes on when the kept choice is unusable (a mode it lacks: the session's own)" || fail "start failed"
 log >/dev/null
-printf 'output=DP-7\nmode=auto\n' >"${CONF}"
+keep DP-7 auto
 "${DISPLAY_TOOL}" start 2>/dev/null && pass "start exits 0 when the chosen output is gone (nothing to apply)" || fail "start failed with an unplugged output"
 log >/dev/null
+
+# --- a new choice on trial --------------------------------------------------------------------
+export RETROBOX_DISPLAY_TRIAL_SECS=1
+export RETROBOX_DISPLAY_RESTART="${STUBS}/restart"
+# shellcheck disable=SC2016  # expanded by the stand-in, not here
+printf '#!/bin/sh\necho restart >>"$STUB_LOG"\n' >"${STUBS}/restart"
+chmod +x "${STUBS}/restart"
+keep HDMI-A-1 auto
+
+"${SETTINGS}" display set HDMI-A-1 1920x1080@59.940002
+"${DISPLAY_TOOL}" start >/dev/null
+check "start tries the new choice (after video=)" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
+wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
+check "it is pending, and the kept one is still there" "HDMI-A-1 1920x1080@59.940002:HDMI-A-1 auto" \
+  "$("${SETTINGS}" display pending):$(sed -n 's/^output=//p' "${CONF}") $(sed -n 's/^mode=//p' "${CONF}")"
+"${SETTINGS}" display confirm
+sleep 1.5
+check "confirmed: kept, nothing pending, and the timer does nothing" "HDMI-A-1 1920x1080@59.940002:1:" \
+  "$("${SETTINGS}" display get):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1):$(log)"
+[[ ! -e "${CONF}.trying" && ! -e "${CONF}.new" ]] && pass "no trial file is left" || fail "trial files left behind"
+
+"${SETTINGS}" display set HDMI-A-1 1280x720@60
+"${DISPLAY_TOOL}" start >/dev/null
+log >/dev/null
+sleep 1.5
+check "no answer: the trial is dropped and the session starts over" "restart:1" \
+  "$(log):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1)"
+"${DISPLAY_TOOL}" start >/dev/null
+check "...on the kept choice" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
+wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
+
+export RETROBOX_DISPLAY_TRIAL_SECS=30
+"${SETTINGS}" display set HDMI-A-1 1280x720@60
+"${DISPLAY_TOOL}" start >/dev/null
+log >/dev/null
+"${DISPLAY_TOOL}" start 2>"${WORK}/err" >/dev/null
+check "a trial nobody answered (the machine restarted) is dropped at the next start" \
+  "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
+wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off:1:1" \
+  "$(log):$(grep -c 'never confirmed' "${WORK}/err"):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1)"
+
+"${SETTINGS}" display set HDMI-A-1 1280x720@60
+"${DISPLAY_TOOL}" start >/dev/null
+log >/dev/null
+"${DISPLAY_TOOL}" revert
+check "revert drops it; the kept one stays" "1:HDMI-A-1 1920x1080@59.940002" \
+  "$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1):$("${SETTINGS}" display get)"
+
+"${SETTINGS}" display set auto auto
+"${DISPLAY_TOOL}" start >/dev/null
+check "back to auto auto: kept at once (nothing to try)" "auto auto:1" \
+  "$("${SETTINGS}" display get):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1)"
+log >/dev/null
+out="$("${SETTINGS}" display confirm 2>&1)" && fail "confirm with nothing pending" || [[ "${out}" == Error:* ]] && pass "confirm with nothing pending: Error: line"
+unset RETROBOX_DISPLAY_TRIAL_SECS RETROBOX_DISPLAY_RESTART
 rm -f "${CONF}"
 echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
 
@@ -155,13 +235,16 @@ HDMI-1 HDMI-1 (1920x1080)" "$("${SETTINGS}" display outputs)"
 check "modes of the primary, no interlaced ones" "1920x1080@60.00 1920x1080, 60.00 Hz
 1920x1080@50.00 1920x1080, 50.00 Hz
 1280x720@60.00 1280x720, 60.00 Hz" "$("${SETTINGS}" display modes)"
-"${SETTINGS}" display set eDP-1 1920x1080@59.97
+keep eDP-1 1920x1080@59.97
 "${DISPLAY_TOOL}" apply >/dev/null
 check "a chosen output is the only one on and the primary" \
   "xrandr --output eDP-1 --mode 1920x1080 --rate 59.97 --pos 0x0 --primary --output HDMI-1 --off" "$(log)"
-"${SETTINGS}" display set auto 1280x720@60.00
+keep auto 1280x720@60.00
 "${DISPLAY_TOOL}" apply >/dev/null
 check "a mode on the primary, no other output touched" "xrandr --output HDMI-1 --mode 1280x720 --rate 60.00 --pos 0x0" "$(log)"
+keep HDMI-1 auto
+"${DISPLAY_TOOL}" apply >/dev/null
+check "an output that is on, on auto: it keeps its mode (no --auto)" "xrandr --output HDMI-1 --pos 0x0 --primary --output eDP-1 --off" "$(log)"
 rm -f "${CONF}"
 echo "quiet video=HDMI-1:1280x720@60" >"${RETROBOX_CMDLINE_FILE}"
 "${DISPLAY_TOOL}" start

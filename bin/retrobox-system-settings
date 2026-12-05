@@ -7,6 +7,7 @@
 #   retrobox-system-settings locale get | list | set LANGUAGE
 #   retrobox-system-settings update available | run [--allow-prereleases]
 #   retrobox-system-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
+#   retrobox-system-settings display pending | confirm | revert
 #
 # This is the program retrobox-core's README asks for ("Console mode and the
 # system's settings"): install.sh points [core] system_settings at it, and
@@ -34,12 +35,17 @@
 # says how: wlr-randr in the labwc session, xrandr in the Openbox one): outputs
 # lists the connected ones ("<name> <description>"), modes the output's
 # ("<WxH@Hz> <description>"; no OUTPUT or auto: the one in use), get prints the
-# saved choice ("<output> <mode>", auto for either) and set saves one (output
+# choice ("<output> <mode>", auto for either) and set saves a new one (output
 # and mode may be auto). Nothing changes on screen until the session starts
 # again: restart does it, as batocera does when the menu closes (labwc:
 # retrobox-session-labwc --restart; Openbox: it ends, and the display manager
-# logs the console's user in again). available says (exit status 0) whether
-# this session can read and set its outputs. No root is involved.
+# logs the console's user in again). A new choice is only on trial then:
+# pending says (exit status 0, and prints it) that the one on screen waits for
+# an answer, confirm keeps it and revert drops it and starts the session over
+# on the kept one; with no answer in 30 seconds, or after a restart of the
+# machine, it is dropped all the same (libexec/retrobox-display says how).
+# available says (exit status 0) whether this session can read and set its
+# outputs. No root is involved.
 #
 # A language is a locale's language and territory (es_ES), from the locales
 # the system has (localectl list-locales: on Debian, the ones generated from
@@ -335,6 +341,9 @@ case "${1:-} ${2:-}" in
 "display get") [[ $# -eq 2 ]] || usage 2; display_tool get ;;
 "display set") [[ $# -eq 4 ]] || usage 2; display_tool set "$3" "$4" ;;
 "display restart") [[ $# -eq 2 ]] || usage 2; display_restart ;;
+"display pending") [[ $# -eq 2 ]] || usage 2; display_tool pending ;;
+"display confirm") [[ $# -eq 2 ]] || usage 2; display_tool confirm ;;
+"display revert") [[ $# -eq 2 ]] || usage 2; display_tool revert; display_restart ;;
 "-h "* | "--help "*) usage 0 ;;
 *) usage 2 >&2 ;;
 esac

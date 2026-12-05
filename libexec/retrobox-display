@@ -8,34 +8,52 @@
 #   retrobox-display outputs              the connected outputs: "<name> <description>" lines
 #   retrobox-display modes [OUTPUT]       the output's modes: "<WxH@Hz> <WxH, Hz>" lines
 #                                         (no OUTPUT or "auto": the main screen in use)
-#   retrobox-display get                  the saved choice: "<output> <mode>", "auto" for either
-#   retrobox-display set OUTPUT MODE      saves the choice (OUTPUT and MODE may be "auto")
-#   retrobox-display apply                applies the saved choice to the running session
+#   retrobox-display get                  the choice: "<output> <mode>", "auto" for either (the
+#                                         one waiting for the next start, else the one in effect)
+#   retrobox-display set OUTPUT MODE      saves a new choice, to be tried on the next start
+#   retrobox-display pending              exit 0 if the choice on screen is on trial; prints it
+#   retrobox-display confirm              keeps the choice on trial
+#   retrobox-display revert               drops the choice on trial (the session must start over)
+#   retrobox-display apply                applies the choice in effect to the running session
 #   retrobox-display start                what the session scripts run before Retrobox starts: the
-#                                         kernel command line's video= mode (labwc only), then `apply`
+#                                         kernel command line's video= mode (labwc only), then
+#                                         the new choice on trial, else the kept one
 #
 # Nothing else decides which screen is used: with no saved choice every output
 # stays as the compositor (or the X server) leaves it, and the resolution is
 # whatever the kernel command line forces with video=, if anything.
 #
 # Only one screen is managed (the main one, as batocera does for its first
-# one). The choice is two keys of ~/.config/retrobox/display.conf (output=,
-# mode=): `set` writes them, nothing else does, and no root is involved. It
-# takes effect when the session starts: the session scripts run `apply` before
-# Retrobox does (`start`, from labwc's autostart and from
-# retrobox-openbox-autostart), so EmulationStation starts on the final mode. `retrobox-system-settings display restart` starts the session over.
+# one). The choice is two keys (output=, mode=) of ~/.config/retrobox/display.conf,
+# and no root is involved. A new choice is never kept blindly, as batocera
+# does: a screen can take a mode it offers and still show nothing.
+#
+#   1. `set` writes it to display.conf.new; display.conf (the kept one) stays.
+#   2. `start` (the next session start, from labwc's autostart and from
+#      retrobox-openbox-autostart, before Retrobox starts) moves it to
+#      display.conf.trying and applies it, and starts a timer.
+#   3. EmulationStation finds it (`pending`) and asks whether to keep it:
+#      `confirm` makes it display.conf; `revert` drops it, and the session
+#      starts over on the kept one.
+#   4. With no answer before the timer ends (RETROBOX_DISPLAY_TRIAL_SECS,
+#      30 seconds), it is dropped and the session starts over by itself; a
+#      trial still there at the next start (the machine was restarted, or the
+#      session died) is dropped as well. Nothing can leave the machine on a
+#      screen that shows nothing.
 #
 #   * OUTPUT is a connected output (wlr-randr's or xrandr's name), or "auto":
 #     the one in use (labwc: the first that is on; Openbox: the X server's
 #     primary).
 #   * a chosen OUTPUT is the only one left on (it goes to 0,0; on X11 it is
 #     made the primary one). With "auto" no other output is touched.
-#   * MODE is one of that output's modes, "WxH@Hz", or "auto" (its preferred).
+#   * MODE is one of that output's modes, "WxH@Hz", or "auto": the mode the
+#     session started with (the kernel command line's video= one, if any). An
+#     output that was off gets the video= mode for it, else its preferred one.
 #     A saved mode its output doesn't offer any more (another screen was
 #     plugged in) or an output that isn't connected is skipped, with a note.
 #
 # `apply` exits 3 when there is nothing saved to apply, 0 when it applied
-# something, 1 when it failed. `start` exits 0 unless the saved choice failed.
+# something, 1 when it failed. `start` exits 0 unless the choice failed.
 #
 # Backend: wlr-randr when WAYLAND_DISPLAY is set, else xrandr when DISPLAY is
 # (never xrandr in a Wayland session: it would only see Xwayland's outputs).
@@ -49,6 +67,17 @@ source "$(dirname -- "${SELF}")/retrobox-common.sh"
 
 CONF="${RETROBOX_DISPLAY_CONF:-$(retrobox_user_config_dir)/display.conf}"
 readonly CONF
+# a new choice, waiting for the next start
+readonly NEW="${CONF}.new"
+# the choice on screen, waiting for EmulationStation's answer
+readonly TRYING="${CONF}.trying"
+# how long a choice on trial waits for an answer before it is dropped
+TRIAL_SECS="${RETROBOX_DISPLAY_TRIAL_SECS:-30}"
+[[ "${TRIAL_SECS}" =~ ^[1-9][0-9]*$ ]] || TRIAL_SECS=30
+readonly TRIAL_SECS
+# what starts the session over (the system settings program, next to this tree: libexec/ -> bin/)
+RESTART_CMD="${RETROBOX_DISPLAY_RESTART:-$(dirname -- "${SELF}")/../bin/retrobox-system-settings display restart}"
+readonly RESTART_CMD
 CMDLINE_FILE="${RETROBOX_CMDLINE_FILE:-/proc/cmdline}"
 readonly CMDLINE_FILE
 
@@ -125,6 +154,26 @@ resolve_output() {
   list_outputs | awk -v want="${want}" '$1 == want { print $1; found = 1; exit } END { exit !found }'
 }
 
+# Whether the output in $1 is on.
+output_enabled() {
+  local out="$1"
+  case "$(backend)" in
+  wlr)
+    wlr-randr | awk -v want="${out}" '
+      /^[^[:space:]]/ { inside = ($1 == want); next }
+      inside && /^[[:space:]]+Enabled:[[:space:]]*yes/ { found = 1 }
+      END { exit !found }'
+    ;;
+  x11)
+    # an output that is on has a geometry: HDMI-1 connected [primary] 1920x1080+0+0 ...
+    xrandr --query | awk -v want="${out}" '
+      $1 == want && $2 == "connected" && $0 ~ /[0-9]+x[0-9]+\+[0-9]+\+[0-9]+/ { found = 1 }
+      END { exit !found }'
+    ;;
+  *) return 1 ;;
+  esac
+}
+
 # "<WxH@Hz>" codes of the output in $1, biggest first, each once; the rate is the
 # backend's own (wlr-randr: its decimals without trailing zeros: 59.940002).
 mode_codes() {
@@ -155,10 +204,11 @@ mode_listed() {
 
 ## Saved choice ----------------------------------------------------------------
 
+# conf_value KEY [FILE]: the key's value in FILE (the kept choice by default), "auto" if unset.
 conf_value() {
-  local key="$1" value=""
-  if [[ -r "${CONF}" ]]; then
-    value="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\\(.*[^[:space:]]\\)[[:space:]]*\$/\\1/p" "${CONF}" | tail -n 1)"
+  local key="$1" file="${2:-${CONF}}" value=""
+  if [[ -r "${file}" ]]; then
+    value="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\\(.*[^[:space:]]\\)[[:space:]]*\$/\\1/p" "${file}" | tail -n 1)"
   fi
   printf '%s\n' "${value:-auto}"
 }
@@ -166,13 +216,23 @@ conf_value() {
 valid_name() { [[ "${1}" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]]; }
 valid_mode() { [[ "${1}" == auto || "${1}" =~ ^[0-9]+x[0-9]+(@[0-9]+(\.[0-9]+)?)?$ ]]; }
 
+# save_conf FILE OUTPUT MODE [EXTRA]: written whole, then moved into place.
 save_conf() {
-  local tmp
-  mkdir -p -- "$(dirname -- "${CONF}")" || fail "cannot write ${CONF}"
-  tmp="$(mktemp -- "${CONF}.XXXXXX")" || fail "cannot write ${CONF}"
-  printf '# Written by retrobox-display (EmulationStation: System settings, video output and mode).\noutput=%s\nmode=%s\n' \
-    "$1" "$2" >"${tmp}"
-  mv -f -- "${tmp}" "${CONF}" || fail "cannot write ${CONF}"
+  local file="$1" tmp
+  mkdir -p -- "$(dirname -- "${file}")" || fail "cannot write ${file}"
+  tmp="$(mktemp -- "${CONF}.XXXXXX")" || fail "cannot write ${file}"
+  printf '# Written by retrobox-display (EmulationStation: System settings, video output and mode).\noutput=%s\nmode=%s\n%s' \
+    "$2" "$3" "${4:-}" >"${tmp}"
+  mv -f -- "${tmp}" "${file}" || fail "cannot write ${file}"
+}
+
+# The choice in effect: the one on trial, else the kept one.
+effective_conf() {
+  if [[ -e "${TRYING}" ]]; then
+    printf '%s\n' "${TRYING}"
+  else
+    printf '%s\n' "${CONF}"
+  fi
 }
 
 ## Commands --------------------------------------------------------------------
@@ -195,7 +255,10 @@ cmd_modes() {
 }
 
 cmd_get() {
-  printf '%s %s\n' "$(conf_value output)" "$(conf_value mode)"
+  local file
+  file="$(effective_conf)"
+  [[ ! -e "${NEW}" ]] || file="${NEW}"
+  printf '%s %s\n' "$(conf_value output "${file}")" "$(conf_value mode "${file}")"
 }
 
 cmd_set() {
@@ -214,19 +277,48 @@ cmd_set() {
         fail "${real} has no mode ${mode}"
     fi
   fi
-  save_conf "${output}" "${mode}"
+  # the kept choice again: nothing to try
+  if [[ ! -e "${TRYING}" && "${output}" == "$(conf_value output)" && "${mode}" == "$(conf_value mode)" ]]; then
+    rm -f -- "${NEW}"
+    return 0
+  fi
+  save_conf "${NEW}" "${output}" "${mode}"
+}
+
+cmd_pending() {
+  [[ -e "${TRYING}" ]] || return 1
+  printf '%s %s\n' "$(conf_value output "${TRYING}")" "$(conf_value mode "${TRYING}")"
+}
+
+cmd_confirm() {
+  [[ -e "${TRYING}" ]] || fail "no screen or video mode is waiting for an answer"
+  save_conf "${CONF}" "$(conf_value output "${TRYING}")" "$(conf_value mode "${TRYING}")"
+  rm -f -- "${TRYING}"
+}
+
+cmd_revert() {
+  rm -f -- "${TRYING}"
 }
 
 # The command line that makes ${1} (an output) the only one on, at ${2} (a
 # mode or "auto"), for the backend; ${3} is "only" to turn the others off.
 apply_output() {
-  local out="$1" mode="$2" only="$3" other size rate
+  local out="$1" mode="$2" only="$3" other size rate cmdline
   local -a args=()
   case "$(backend)" in
   wlr)
     args=(--output "${out}" --on --pos "0,0")
     if [[ "${mode}" == auto ]]; then
-      args+=(--preferred)
+      # the mode the session started with: an output that is on keeps it (labwc's
+      # preferred one, or the video= one `start` set); one that was off gets video='s
+      if ! output_enabled "${out}"; then
+        cmdline="$(cmdline_mode "${out}")"
+        if [[ -n "${cmdline}" ]]; then
+          args+=(--mode "${cmdline}")
+        else
+          args+=(--preferred)
+        fi
+      fi
     elif [[ "${mode}" == *@* ]]; then
       args+=(--mode "${mode}Hz")
     else
@@ -242,7 +334,8 @@ apply_output() {
   x11)
     args=(--output "${out}")
     if [[ "${mode}" == auto ]]; then
-      args+=(--auto)
+      # an output that is on keeps the mode it has (the X server took the kernel's)
+      output_enabled "${out}" || args+=(--auto)
     else
       size="${mode%%@*}"
       args+=(--mode "${size}")
@@ -264,10 +357,12 @@ apply_output() {
   esac
 }
 
+# cmd_apply [FILE]: the choice in FILE (the one in effect by default).
 cmd_apply() {
-  local output mode out only=""
-  output="$(conf_value output)"
-  mode="$(conf_value mode)"
+  local file="${1:-}" output mode out only=""
+  [[ -n "${file}" ]] || file="$(effective_conf)"
+  output="$(conf_value output "${file}")"
+  mode="$(conf_value mode "${file}")"
   if [[ "${output}" == auto && "${mode}" == auto ]]; then
     return 3
   fi
@@ -303,7 +398,7 @@ cmd_apply() {
       mode_codes "${out}" | awk -F@ -v want="${mode}" '$1 == want { found = 1 } END { exit !found }' && listed=1
     fi
     if ((listed == 0)); then
-      echo "retrobox-display: ${out} has no mode ${mode}: using its preferred one" >&2
+      echo "retrobox-display: ${out} has no mode ${mode}: using the session's own" >&2
       mode=auto
     fi
   fi
@@ -354,10 +449,58 @@ apply_cmdline_modes() {
   done < <(list_outputs | awk '{ print $1 }')
 }
 
+# Drops the choice on trial unless it is confirmed within TRIAL_SECS: the
+# session starts over on the kept one. It is tied to this trial (its id), so a
+# trial answered, dropped or replaced in the meantime is left alone.
+start_trial_timer() {
+  local id="$1"
+  (
+    exec </dev/null
+    sleep "${TRIAL_SECS}"
+    [[ -e "${TRYING}" && "$(conf_value trial "${TRYING}")" == "${id}" ]] || exit 0
+    rm -f -- "${TRYING}"
+    echo "retrobox-display: no answer in ${TRIAL_SECS} s: back to the kept screen and mode" >&2
+    # shellcheck disable=SC2086  # a command line: the words are the point
+    ${RESTART_CMD} >&2 || echo "retrobox-display: could not start the session over" >&2
+  ) &
+  disown 2>/dev/null || true
+}
+
 cmd_start() {
-  local rc=0
+  local rc=0 id
   apply_cmdline_modes
-  cmd_apply || rc=$?
+
+  # a trial nobody answered (the machine was restarted, the session died): dropped
+  if [[ -e "${TRYING}" ]]; then
+    echo "retrobox-display: dropping $(cmd_pending) (never confirmed): back to the kept screen and mode" >&2
+    rm -f -- "${TRYING}"
+  fi
+
+  if [[ -e "${NEW}" ]]; then
+    id="$(date +%s)-$$"
+    save_conf "${TRYING}" "$(conf_value output "${NEW}")" "$(conf_value mode "${NEW}")" "trial=${id}"$'\n'
+    rm -f -- "${NEW}"
+    cmd_apply "${TRYING}" || rc=$?
+    case "${rc}" in
+    0)
+      start_trial_timer "${id}"
+      echo "retrobox-display: on trial for ${TRIAL_SECS} s, until EmulationStation confirms it"
+      return 0
+      ;;
+    3)
+      # back to "auto auto": nothing applied, the session's own screen and mode
+      cmd_confirm
+      return 0
+      ;;
+    *)
+      echo "retrobox-display: the new choice failed: back to the kept one" >&2
+      rm -f -- "${TRYING}"
+      rc=0
+      ;;
+    esac
+  fi
+
+  cmd_apply "${CONF}" || rc=$?
   [[ "${rc}" -eq 3 ]] && rc=0
   return "${rc}"
 }
@@ -374,6 +517,9 @@ set)
   [[ $# -eq 3 ]] || usage 2 >&2
   cmd_set "$2" "$3"
   ;;
+pending) cmd_pending ;;
+confirm) cmd_confirm ;;
+revert) cmd_revert ;;
 apply) cmd_apply ;;
 start) cmd_start ;;
 -h | --help) usage 0 ;;
