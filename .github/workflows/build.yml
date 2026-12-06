@@ -52,6 +52,8 @@ jobs:
         run: tests/smoke-test.sh
       - name: Display test (main screen and resolution)
         run: tests/display-test.sh
+      - name: LightDM test (the greeter as login and lock screen, no autologin)
+        run: tests/lightdm-config-test.sh
       - name: Root-mode test (the package's setup)
         run: sudo tests/root-mode-test.sh
       - name: Update test (retrobox-update, fake GitHub API)

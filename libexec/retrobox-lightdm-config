@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# retrobox-lightdm-config: makes LightDM the login and the lock screen of a
+# Retrobox console, with retrobox-greeter (https://github.com/RetroboxProject/retrobox-greeter)
+# as its greeter. Run as root by the session packages (retrobox-session-labwc,
+# retrobox-session-openbox), from their postinst and postrm.
+#
+#   retrobox-lightdm-config install
+#   retrobox-lightdm-config remove
+#   retrobox-lightdm-config status
+#
+# install writes /etc/lightdm/lightdm.conf.d/60-retrobox-session.conf:
+# greeter-session=retrobox-greeter, its PAM service (no password) and an empty
+# autologin-user, which switches autologin off even if an earlier file sets
+# one. So the greeter is the login (the same button three times) and, with
+# LightDM's lock-screen hint, what a suspend and Win+L lock to. Which session it
+# starts, and for whom, is the greeter's business (retrobox-labwc, else
+# retrobox-openbox; the first normal account): to choose by hand, see
+# /etc/retrobox/greeter.ini (user =, session =).
+#
+# Idempotent: a file that already says the same is not rewritten. A file of the
+# same name that is not ours (the administrator's) is never touched. remove
+# takes ours away only when no Retrobox session is installed any more (both
+# packages call it). LightDM reads its configuration when it starts, so a
+# running one changes at its next start; nothing is restarted here.
+#
+# It does nothing, and says so, when retrobox-greeter is not installed
+# (/usr/share/xgreeters/retrobox-greeter.desktop): LightDM would be left with no
+# greeter to show.
+#
+# For the tests: RETROBOX_LIGHTDM_DIR (default /etc/lightdm/lightdm.conf.d),
+# RETROBOX_DEFAULT_DM_FILE, RETROBOX_XGREETERS_DIR, RETROBOX_SESSIONS_DIRS
+# (colon-separated, default /usr/share/xsessions:/usr/share/wayland-sessions).
+set -euo pipefail
+
+readonly ME="retrobox-lightdm-config"
+readonly MARK="Written by ${ME}"
+readonly LIGHTDM_DIR="${RETROBOX_LIGHTDM_DIR:-/etc/lightdm/lightdm.conf.d}"
+readonly LIGHTDM_FILE="${LIGHTDM_DIR}/60-retrobox-session.conf"
+readonly DEFAULT_DM_FILE="${RETROBOX_DEFAULT_DM_FILE:-/etc/X11/default-display-manager}"
+readonly GREETER_DESKTOP="${RETROBOX_XGREETERS_DIR:-/usr/share/xgreeters}/retrobox-greeter.desktop"
+readonly SESSIONS_DIRS="${RETROBOX_SESSIONS_DIRS:-/usr/share/xsessions:/usr/share/wayland-sessions}"
+
+die() {
+  printf '%s: %s\n' "${ME}" "$*" >&2
+  exit 1
+}
+info() { printf '%s: %s\n' "${ME}" "$*"; }
+warn() { printf '%s: warning: %s\n' "${ME}" "$*" >&2; }
+
+# is_ours FILE: whether this script wrote FILE
+is_ours() { grep -qs "^# ${MARK}" "$1"; }
+
+do_install() {
+  local tmp dm
+  [[ -e "${GREETER_DESKTOP}" ]] || die "retrobox-greeter is not installed (no ${GREETER_DESKTOP}): LightDM is left as it is"
+  if [[ -e "${LIGHTDM_FILE}" ]] && ! is_ours "${LIGHTDM_FILE}"; then
+    warn "${LIGHTDM_FILE} exists and is not ours: left as it is"
+    return 0
+  fi
+  mkdir -p -- "${LIGHTDM_DIR}"
+  # in place atomically, so LightDM never reads half of it; only when it changes
+  tmp="$(mktemp -- "${LIGHTDM_FILE}.XXXXXX")"
+  cat >"${tmp}" <<EOF2
+# ${MARK}. A later file of lightdm.conf.d wins over it.
+# retrobox-greeter is the login and the lock screen, and there is no autologin (an empty
+# autologin-user switches it off even if an earlier file sets one). It starts retrobox-labwc,
+# else retrobox-openbox, for the first normal account: /etc/retrobox/greeter.ini (user =,
+# session =) to choose another. Remove the Retrobox session packages, or this file, to go back.
+[Seat:*]
+greeter-session=retrobox-greeter
+pam-service=retrobox-greeter
+autologin-user=
+EOF2
+  if cmp -s -- "${tmp}" "${LIGHTDM_FILE}" 2>/dev/null; then
+    rm -f -- "${tmp}"
+  else
+    chmod 0644 -- "${tmp}"
+    mv -- "${tmp}" "${LIGHTDM_FILE}"
+    info "wrote ${LIGHTDM_FILE}"
+  fi
+
+  # LightDM only starts if it is the machine's display manager
+  if [[ -r "${DEFAULT_DM_FILE}" ]]; then
+    dm="$(head -n 1 -- "${DEFAULT_DM_FILE}")"
+    [[ "${dm}" == */lightdm ]] || warn "the machine's display manager is ${dm}, not lightdm: run dpkg-reconfigure lightdm and choose it"
+  fi
+  info "LightDM reads this when it starts: at the next boot, or systemctl restart lightdm (which ends the session in use)"
+}
+
+# some_session: whether a Retrobox session (retrobox-*.desktop) is still installed
+some_session() {
+  local dir
+  local -a dirs
+  IFS=: read -r -a dirs <<<"${SESSIONS_DIRS}"
+  for dir in "${dirs[@]}"; do
+    compgen -G "${dir}/retrobox-*.desktop" >/dev/null && return 0
+  done
+  return 1
+}
+
+do_remove() {
+  [[ -e "${LIGHTDM_FILE}" ]] && is_ours "${LIGHTDM_FILE}" || return 0
+  if some_session; then
+    info "a Retrobox session is still installed: ${LIGHTDM_FILE} stays"
+    return 0
+  fi
+  rm -f -- "${LIGHTDM_FILE}"
+  info "removed ${LIGHTDM_FILE}"
+}
+
+do_status() {
+  if [[ ! -e "${LIGHTDM_FILE}" ]]; then
+    echo "${LIGHTDM_FILE}: none"
+  elif is_ours "${LIGHTDM_FILE}"; then
+    echo "${LIGHTDM_FILE}: ours"
+  else
+    echo "${LIGHTDM_FILE}: not ours"
+  fi
+}
+
+main() {
+  local command="${1:-}"
+  case "${command}" in
+    install | remove)
+      ((EUID == 0)) || [[ -n "${RETROBOX_LIGHTDM_DIR:-}" ]] || die "run it as root"
+      "do_${command}"
+      ;;
+    status) do_status ;;
+    *) die "usage: ${ME} install | remove | status" ;;
+  esac
+}
+
+main "$@"

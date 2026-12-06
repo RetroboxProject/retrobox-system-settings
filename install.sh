@@ -43,20 +43,16 @@
 # /etc/retrobox (and its retrobox.ini.d, never from a home):
 #   [advanced]
 #   labwc_user = neon   the user who plays (else the user with uid 1000)
-#   labwc_tty = 8       the gaming TTY (else 8; --tty wins, as the package's debconf answer does)
 #   labwc_on_quit = poweroff   when Retrobox quits normally: poweroff (else) or shell
-#   labwc_start = service      who starts the session: service (else), the systemd
-#                       service on the TTY; or display-manager, a display manager
-#                       (LightDM) through /usr/share/wayland-sessions/retrobox-labwc.desktop,
-#                       and then no service is set up (one already there is taken away)
-# The service, the polkit rule and the settings helper are written as root,
-# and that is all: nothing is generated in the home of NAME. The service runs
-# this tree where it is (/opt/retrobox for the package) and renders labwc's
-# config into its runtime directory each time it starts, so the same input
-# gives the same machine. A re-run changes nothing, and a new --tty (the
-# package passes the one of its debconf dialog: dpkg-reconfigure
-# retrobox-session-labwc) moves the session to it. --uninstall as root
-# removes the system part only (the service and the rule).
+# LightDM starts the session (/usr/share/wayland-sessions/retrobox-labwc.desktop)
+# behind retrobox-greeter's login, with no autologin: no service is set up (one
+# an earlier version set up is taken away).
+# The polkit rule, the settings helper and LightDM's setup are written as
+# root, and that is all: nothing is generated in the home of NAME. The session
+# runs this tree where it is (/opt/retrobox for the package) and renders
+# labwc's config into its runtime directory each time it starts, so the same
+# input gives the same machine. A re-run changes nothing. --uninstall as root
+# removes the system part only (the rule, and a service of an earlier version).
 #
 # Usage: ./install.sh [--tty N] [--on-quit poweroff|shell] [--no-system] [--no-polkit] [--force]
 #        ./install.sh --check [--tty N]
@@ -627,6 +623,7 @@ render() {
   sed -e "s|@LABWC_DIR@|$(sed_escape "${DATA_DIR}")|g" \
     -e "s|@TERMINAL@|$(sed_escape "${TERMINAL}")|g" \
     -e "s|@SCREENSHOT_CMD@|$(sed_escape "${SCREENSHOT_CMD}")|g" \
+    -e "s|@SYSCONF_DIR@|$(sed_escape "$(retrobox_system_config_dir)")|g" \
     "$1" >"$2"
 }
 
@@ -996,6 +993,15 @@ remove_old_system_files_root() {
 
 # The service, found by its fixed path and its mark: taken away when the
 # session is a display manager's.
+# retrobox-greeter as LightDM's login and lock screen, with no autologin
+# (libexec/retrobox-lightdm-config; the package's postrm takes it away with the
+# last Retrobox session).
+install_lightdm_config() {
+  info "Setting LightDM up: retrobox-greeter as the login and the lock screen, no autologin..."
+  "${SELF_DIR}/libexec/retrobox-lightdm-config" install ||
+    warn "LightDM was not set up (see above): the session starts only if you log in to it by hand."
+}
+
 remove_service_root() {
   local unit
   unit="$(unit_path)"
@@ -1009,12 +1015,13 @@ remove_service_root() {
   fi
 }
 
-# labwc_start = display-manager: the display manager starts the session
-# (retrobox-labwc.desktop), so no service; the polkit rule and the settings
-# helper are the same.
-do_install_root_display_manager() {
+# As root (the package's setup): LightDM starts the session (retrobox-labwc.desktop)
+# behind retrobox-greeter's login, so there is no service; the polkit rule and
+# the settings helper are for the user who plays.
+do_install_root() {
+  [[ -z "${TTY_ARG}" ]] || die "--tty is for the user's own install: as root, LightDM starts the session"
   info "Checking the system..."
-  check_dependencies "${TTY_ARG:-8}"
+  check_dependencies 1
   report_keyboard
   if ((FAILED == 1)); then
     ((FORCE == 1)) || die "fix what is marked [MISS] above and run it again (or use --force)"
@@ -1026,51 +1033,9 @@ do_install_root_display_manager() {
     install_polkit_rule
     install_settings_helper
   fi
-  ok "Installed. A display manager starts the session of ${USER_NAME}: the Wayland session \"Retrobox (labwc)\" (retrobox-labwc)."
-  info "With LightDM, log ${USER_NAME} into it automatically: autologin-user=${USER_NAME} and autologin-session=retrobox-labwc (example: /usr/share/doc/retrobox-session-labwc/examples/lightdm-retrobox-labwc.conf)."
-}
-
-do_install_root() {
-  local start
-  start="$(machine_setting advanced labwc_start || true)"
-  case "${start:-service}" in
-  service) ;;
-  display-manager)
-    do_install_root_display_manager
-    return
-    ;;
-  *) die "[advanced] labwc_start in /etc/retrobox/retrobox.ini must be service or display-manager, got '${start}'" ;;
-  esac
-  if [[ -z "${TTY_ARG}" ]]; then
-    TTY_ARG="$(machine_setting advanced labwc_tty || true)"
-    TTY_ARG="${TTY_ARG:-8}"
-  fi
-  is_valid_tty "${TTY_ARG}" || die "the TTY (labwc_tty in /etc/retrobox/retrobox.ini, or --tty) must be a VT number between 1 and 12, got '${TTY_ARG}'"
-  TTY="$((10#${TTY_ARG}))"
-  case "${SELF_DIR}" in
-  *[[:space:]\&\<\>\'\"\\]*) die "paths with spaces or quotes are not supported (${SELF_DIR})" ;;
-  *) ;;
-  esac
-
-  info "Checking the system for tty${TTY}..."
-  check_dependencies "${TTY}"
-  check_service "${TTY}"
-  report_keyboard
-  if ((FAILED == 1)); then
-    ((FORCE == 1)) || die "fix what is marked [MISS] above and run it again (or use --force)"
-    warn "Installing anyway (--force)."
-  fi
-  remove_old_system_files_root
-  install_service "${TTY}"
-  if ((POLKIT == 1)); then
-    install_polkit_rule
-    install_settings_helper
-  fi
-  ok "Installed. The session of ${USER_NAME} starts at boot on tty${TTY}."
-  info "Start it now: systemctl start ${UNIT_NAME}"
-  if systemctl is-active --quiet "${UNIT_NAME}" 2>/dev/null; then
-    info "The session is running with the unit it started with: systemctl restart ${UNIT_NAME} (or reboot) to apply the change."
-  fi
+  install_lightdm_config
+  ok "Installed. LightDM starts the session of ${USER_NAME}: \"Retrobox (labwc)\" (retrobox-labwc), after the login of retrobox-greeter (no autologin)."
+  info "Locking the screen (a suspend, Win+L) goes back to that greeter."
 }
 
 # The system part only, found by its fixed paths and its mark (never from a

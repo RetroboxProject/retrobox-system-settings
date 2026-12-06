@@ -2,23 +2,13 @@
 
 What turns a machine into a [Retrobox](https://github.com/RetroboxProject/retrobox-core) console, with Retrobox as its only interface, in one of two sessions, plus [the machine's settings](#system-settings-console-mode) that EmulationStation changes in console mode:
 
-- the **labwc** session (Wayland), for **minimal systems** (Debian netinstall, Arch, ...): the machine boots on a TTY, where a systemd service starts [labwc](https://labwc.github.io) and Retrobox runs inside it. No desktop, no display manager, no autologin. Most of this README is about it.
-- the **Openbox** session (X11), for a **display manager** that logs the console's user into it, as nx-debian's image does with lightdm: see [Openbox session](#openbox-session). It used to be *retrobox-labwc*; running `install.sh` again moves an install of it to the new names (`retrobox-session-labwc.service`, `~/.local/share/retrobox-session-labwc`, `~/.config/retrobox/session-labwc`, the polkit rule `50-retrobox-console.rules`), keeping its TTY and on-quit choice; a session still running goes on until the next boot.
+- the **labwc** session (Wayland) and the **Openbox** session (X11), both for **LightDM**, as nx-debian's image does: the machine boots to [retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter)'s login (the same button three times, **no autologin**), which starts `retrobox-labwc`, else `retrobox-openbox`, and is also the machine's lock screen (a suspend, Win+L). Most of this README is about the labwc one. See [Login and lock screen](#login-and-lock-screen-with-lightdm) and [Openbox session](#openbox-session).
+- the **labwc session on a TTY**, for **minimal systems with no display manager** (Debian netinstall, Arch, ...), is the user's own `./install.sh --tty N` ([below](#install)); no package starts labwc by itself any more.
 
-It is a single installer: it installs no packages, it checks what the system must already have and sets up the rest (your home, plus one service and one polkit rule through `sudo`).
-
-The session is an ordinary service, so you can manage it from anywhere, ssh included:
-
-```bash
-systemctl stop retrobox-session-labwc      # bare system: the TTY gets its login prompt back
-systemctl start retrobox-session-labwc     # the gaming session again
-systemctl restart retrobox-session-labwc   # start over (e.g. after a keyboard change)
-```
-
-- **Win+Shift+R** restarts the session (it re-reads the system keyboard), **Win+Shift+E** exits labwc and ends it.
+- **Win+Shift+R** restarts the session (it re-reads the system keyboard), **Win+Shift+E** exits labwc and ends it, **Win+L** locks the screen (`loginctl lock-session`: LightDM's greeter, or with no LightDM the lock screen drawn in the session itself, `retrobox-greeter --session`).
 - The mouse pointer is parked in the bottom-right corner when the session starts (see [Mouse pointer](#mouse-pointer)). The volume keys (5% a press, capped at 100%, no distorted boost; through `retrobox-overlay --volume` when the overlay is installed, which can show the volume, else `wpctl` or `pactl`), **Print** (Retrobox screenshot), **Alt+Tab**, **Alt+F4** and **Win+T** (terminal) work as usual.
 
-Retrobox ending closes labwc; unless the machine is set to power off, the service ends and the TTY shows its login prompt.
+Retrobox ending closes labwc; unless the machine is set to power off, LightDM shows the greeter again.
 
 ## Requirements
 
@@ -37,57 +27,55 @@ plus `retrobox-core`, systemd and PAM (`libpam-systemd` on Debian). For any TTY 
 
 ## Install
 
-```bash
-git clone https://github.com/RetroboxProject/retrobox-system-settings && cd retrobox-system-settings
-./install.sh --tty 1        # --check --tty 1 only checks; --force installs even if a check fails
-```
-
-Or, on Debian, with the packages of a [release](../../releases) (or `packaging/build-deb.sh`), which pull what the session needs through apt and put this tree in `/opt/retrobox` (the retrobox layout). The labwc package sets the session up by itself, for the user with uid 1000 on tty8 unless the machine's `retrobox.ini` says otherwise ([below](#the-package-sets-the-session-up-by-itself)):
+On Debian and Ubuntu, with the packages of a [release](../../releases) (or `packaging/build-deb.sh`), which pull what the session needs through apt (LightDM included) and put this tree in `/opt/retrobox` (the retrobox layout). `retrobox-greeter` is not Debian's: it comes from [its own releases](https://github.com/RetroboxProject/retrobox-greeter/releases) (the [installer](https://retroboxproject.github.io) fetches it for you):
 
 ```bash
-sudo apt install ./retrobox-system-settings_*_all.deb ./retrobox-session-labwc_*_all.deb
+sudo apt install ./retrobox-greeter_*.deb ./retrobox-system-settings_*_all.deb ./retrobox-session-labwc_*_all.deb
 ```
 
 With a checkout of retrobox-core and no packages, the **component tarball** of a release
 (`retrobox-system-settings-<version>-all.tar.gz`, or `packaging/build-tarball.sh`) goes in its
 `components/` folder: `bin/retrobox --install-component retrobox-system-settings-*.tar.gz`.
-Retrobox then finds `retrobox-system-settings` and `retrobox-update` in it, and its
-`install.sh` (`components/system-settings/install.sh`) sets the labwc session up from there.
-What needs root and a fixed place (the polkit action, `sudoers.d`, the Openbox xsession) only
-comes with the packages. [`component.ini`](component.ini) is how retrobox-core sees this tree
-(what it needs and provides); the packages install it in
-`/usr/share/retrobox/components/system-settings/`.
+Retrobox then finds `retrobox-system-settings` and `retrobox-update` in it. What needs root and a fixed
+place (the polkit action, `sudoers.d`, the sessions) only comes with the packages.
+[`component.ini`](component.ini) is how retrobox-core sees this tree (what it needs and provides); the
+packages install it in `/usr/share/retrobox/components/system-settings/`.
 
 Every push to `main` publishes a rolling **continuous** pre-release, versioned `X.Y.Z.<UTC timestamp>` (above the last release, below the next one), so each build installs over the previous one. To follow it on a device: `sudo retrobox-update --allow-prereleases`. Real releases are published by hand: run the *build* workflow with a tag (`vX.Y[.Z]`).
 
 | Package | What it has |
 |---|---|
-| `retrobox-system-settings` | what every console needs: `retrobox-system-settings`, `retrobox-polkit-rule`, the volume keys' `retrobox-volume` |
-| `retrobox-session-labwc` | the labwc session and its installer (`retrobox-session-install`); it sets itself up on install (below); also a display manager's Wayland session, `/usr/share/wayland-sessions/retrobox-labwc.desktop` ([below](#labwc-session-from-a-display-manager)) |
-| `retrobox-session-openbox` | the Openbox session and its `/usr/share/xsessions/retrobox-openbox.desktop` |
+| `retrobox-system-settings` | what every console needs: `retrobox-system-settings`, `retrobox-polkit-rule`, the volume keys' `retrobox-volume`, `retrobox-lightdm-config` |
+| `retrobox-session-labwc` | the labwc session, `/usr/share/wayland-sessions/retrobox-labwc.desktop`; depends on `lightdm` and `retrobox-greeter`; it sets itself up on install (below) |
+| `retrobox-session-openbox` | the Openbox session, `/usr/share/xsessions/retrobox-openbox.desktop`; depends on `lightdm` and `retrobox-greeter` |
 
 ### The package sets the session up by itself
 
-Installing `retrobox-session-labwc` is enough: its `postinst` runs `install.sh --machine` (as root, with no password to ask), on every install, upgrade and `dpkg-reconfigure`. With no configuration at all the session is for **the user with uid 1000, on tty8**. The machine's own word is its `retrobox.ini` (`/etc/retrobox/retrobox.ini` or a drop-in of `/etc/retrobox/retrobox.ini.d/`; an example is in `share/examples/session-labwc.ini` and, installed, in `/usr/share/doc/retrobox-session-labwc/examples/`):
+Installing `retrobox-session-labwc` is enough: its `postinst` runs `install.sh --machine` (as root, with no password to ask), on every install, upgrade and `dpkg-reconfigure`. It writes the polkit rule and the settings helper for **the user with uid 1000**, or the one the machine's own word says (`/etc/retrobox/retrobox.ini` or a drop-in of `/etc/retrobox/retrobox.ini.d/`; an example is in `share/examples/session-labwc.ini` and, installed, in `/usr/share/doc/retrobox-session-labwc/examples/`), and sets LightDM up ([below](#login-and-lock-screen-with-lightdm)):
 
 ```ini
 [advanced]
-labwc_user = neon   # the user who plays: must exist, with a home, and not be root (else the user with uid 1000)
-labwc_tty = 8       # the gaming TTY, 1-12 (else 8; once answered, the debconf dialog's choice wins)
+labwc_user = neon          # the user who plays: must exist, with a home, and not be root (else the user with uid 1000)
 labwc_on_quit = poweroff   # what a normal quit of Retrobox does: poweroff or shell (else poweroff)
 ```
 
-To change the TTY, run `sudo dpkg-reconfigure retrobox-session-labwc`: debconf's dialog (the ncurses one on a console) asks which TTY, 1 to 12, the session takes over, and the `postinst` hands the answer to `install.sh --machine --tty N`. Once answered, the dialog's choice wins over `labwc_tty`; the first dialog starts from the `labwc_tty` of the machine's `retrobox.ini` when it has one, and an unattended install (non-interactive frontend) with no answer uses that value, else 8. It can be preseeded: `echo "retrobox-session-labwc retrobox-session-labwc/tty select 12" | sudo debconf-set-selections`. systemd needs the TTY in the service, so it is read when the package is configured, not at every boot: the service follows, and the machine starts on the new TTY at the next boot (`sudo retrobox-session-install --machine --tty N` does the same by hand). Only debconf and `/etc/retrobox` count for this, never a file in the home of the user.
-
-- **Idempotent.** The same machine gives the same result: a service or rule that is already right is not rewritten, and an edited unit is put back.
-- **Reproducible.** The service runs the tree where it is (`/opt/retrobox`) and renders labwc's config into its runtime directory (`/run/retrobox-session-labwc`) every time it starts, so nothing the session needs is generated in a home; the environment of whoever runs the installer, `XDG_*` included, is ignored.
-- **Nobody to set up for** (no `labwc_user` and no user with uid 1000 yet): it says so and does nothing; set `labwc_user` and reconfigure. A user or a TTY that is wrong (no such user, root, out of range) fails the `configure` before anything is written, so a machine never looks configured when it is not.
-- **Root writes `/etc`, and only `/etc`.** The service, the polkit rule and the settings helper are written by root; nothing is written in the home of the user. What happens when Retrobox quits is `[advanced] labwc_on_quit` of the machine's `retrobox.ini` (`poweroff` or `shell`, `poweroff` by default), read at every start. What an earlier version left in the home (the copy of the tree, labwc's config, `50-labwc.ini`) is not read any more: `install.sh --uninstall`, as that user, removes it.
-- **Safe in a chroot.** It starts nothing and asks systemd nothing when it is not running: the service starts at the next boot (`systemctl start retrobox-session-labwc` on a live machine).
-- **A machine with the old install** (`retrobox-labwc`) ends with one service: its service and polkit rule are removed by their fixed names and mark, and the user's files move to the new names.
-- **Removal.** `apt remove` (`prerm`) takes away the service and the polkit rule, only if this installer wrote them; the home of the user stays (`install.sh --uninstall`, as that user, removes it).
+- **Idempotent.** The same machine gives the same result: a rule or a file that is already right is not rewritten.
+- **Root writes `/etc`, and only `/etc`.** Nothing is written in the home of the user. labwc's config is rendered into `$XDG_RUNTIME_DIR/retrobox-session-labwc` every time the session starts. What happens when Retrobox quits is `labwc_on_quit`, read at every start.
+- **Nobody to set up for** (no `labwc_user` and no user with uid 1000 yet): it says so and does nothing; set `labwc_user` and reconfigure. A user that is wrong (no such user, root) fails the `configure` before anything is written.
+- **An earlier version's service** (`retrobox-session-labwc.service` on a TTY, `labwc_start`, `labwc_tty` and the debconf question) is gone: the service is taken away by its mark, and those keys mean nothing now.
+- **Removal.** `apt remove` takes away the polkit rule, only if this installer wrote it, and LightDM's setup with the last Retrobox session; the home of the user stays.
 
 `sudo tests/root-mode-test.sh` checks all of it with a throwaway user.
+
+### The session on a TTY, with no display manager
+
+For a minimal system with no LightDM, nothing but the user's own installer sets labwc up on a TTY. It checks what the system must already have (`./install.sh --check --tty N`) and sets up your home plus one systemd service and one polkit rule through `sudo`:
+
+```bash
+git clone https://github.com/RetroboxProject/retrobox-system-settings && cd retrobox-system-settings
+./install.sh --tty 1        # --check --tty 1 only checks; --force installs even if a check fails
+systemctl stop retrobox-session-labwc      # the TTY gets its login prompt back; start / restart likewise (ssh too)
+```
 
 ### What the installer sets up
 
@@ -148,35 +136,46 @@ The overlay's *System* page offers it (*Update system*) when `retrobox-system-se
 
 The `retrobox-system-settings` package also makes sudo show an asterisk for each character typed at its password prompt (`Defaults pwfeedback`, in `/etc/sudoers.d/retrobox-pwfeedback`): what an emulator's installer asks in the overlay's task screen (its build dependencies) is typed with a controller or an on-screen keyboard, where nothing on the screen would otherwise say it was taken. It is a configuration file of the package: remove it, or change it, and an upgrade keeps it so.
 
-## labwc session from a display manager
+## Login and lock screen with LightDM
 
-The labwc session can also be started by a display manager instead of the TTY service: LightDM runs
-Wayland sessions on a VT of its own, and its greeter (an X one) is then the machine's lock screen too. With
-[retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter) as LightDM's greeter,
-retrobox-power-manager asks LightDM to lock before a suspend: the greeter comes up on its VT, labwc is left
-alone behind it, and A goes back to it. (No other way to lock a Wayland session into a real greeter: greetd
-and the like only log in.)
+Both sessions depend on `lightdm` and [retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter), and their packages set LightDM up with `libexec/retrobox-lightdm-config` (as root, from their `postinst`, idempotent): `/etc/lightdm/lightdm.conf.d/60-retrobox-session.conf` says `greeter-session=retrobox-greeter`, its PAM service (no password) and an **empty `autologin-user=`**: no autologin, even if an earlier file sets one. So the machine boots to the greeter, the same button three times logs the user in, and from then on:
 
-1. In the machine's `retrobox.ini` (`/etc/retrobox/retrobox.ini` or a drop-in of `/etc/retrobox/retrobox.ini.d/`):
-   `[advanced] labwc_start = display-manager`, and `sudo dpkg-reconfigure retrobox-session-labwc`. The
-   package then sets up no service (and takes away one it had set up); the polkit rule and the settings
-   helper stay. `labwc_tty` means nothing then.
-2. LightDM logs the user into the session `retrobox-labwc`: `autologin-user=USER`,
-   `autologin-session=retrobox-labwc` (an example, with retrobox-greeter as the greeter:
-   `share/examples/lightdm-retrobox-labwc.conf`, installed in `/usr/share/doc/retrobox-session-labwc/examples/`).
+- **suspend** (EmulationStation's menu, the power key, `systemctl suspend`): retrobox-power-manager holds a logind delay inhibitor, puts the lock screen up (LightDM's greeter on its own VT, labwc or Openbox left alone behind it) and lets the suspend go on; the resume shows it;
+- **Win+L** (both sessions' `rc.xml`): `loginctl lock-session`, which the power manager answers the same way;
+- **idle** (`idle_lock` in `/etc/retrobox/greeter.ini`, 5 minutes) too, never while a game runs.
 
-The session runs `retrobox-session-labwc --display-manager`: no gaming TTY to check, and labwc's config is
-rendered into `$XDG_RUNTIME_DIR/retrobox-session-labwc` at every start (as the service does into its runtime
-directory). Everything else is the same: the keyboard, the restart (Win+Shift+R), the session steps, the log
-(`~/.local/state/retrobox/logs/labwc-session.log`). When the session ends LightDM takes over, and with autologin
-it starts it again: keep `labwc_on_quit = poweroff` so that quitting Retrobox powers off.
+The greeter logs in the account LightDM names, else the first normal account (the lowest uid from 1000), and starts the session `retrobox-labwc` if it is installed, else `retrobox-openbox`; with neither, it says so on screen. Nothing writes a `user =` or a `session =`. To choose by hand (several accounts, say), put it in `/etc/retrobox/greeter.ini` or in a drop-in of `/etc/retrobox/greeter.ini.d/` (read after it, in name order):
+
+```ini
+# /etc/retrobox/greeter.ini.d/70-machine.ini
+[greeter]
+user = neon
+session = retrobox-labwc
+```
+
+What the setup will not do: overwrite a `60-retrobox-session.conf` that it did not write (yours stays, with a warning), restart LightDM (it reads its configuration when it starts: the next boot), or leave LightDM alone when it is not the machine's display manager (it says so: `sudo dpkg-reconfigure lightdm`). `retrobox-lightdm-config remove` (the packages' `postrm`) takes the file away only when no Retrobox session is left. To log in automatically after all, put your own `70-autologin.conf` in `/etc/lightdm/lightdm.conf.d/` (a later file wins), at the price of the login screen.
+
+**Starting the session over** (what EmulationStation's settings that need it ask, such as a new resolution) is `systemctl restart lightdm`, which the polkit rule lets the console's user do with no password; the greeter's login follows.
+
+The labwc session runs `retrobox-session-labwc --display-manager`: no gaming TTY to check, and labwc's config is rendered into `$XDG_RUNTIME_DIR/retrobox-session-labwc` at every start. The keyboard, the restart (Win+Shift+R), the session steps and the log (`~/.local/state/retrobox/logs/labwc-session.log`) are as described elsewhere here. When the session ends LightDM shows the greeter: keep `labwc_on_quit = poweroff` so that quitting Retrobox powers off.
+
+`sudo tests/lightdm-config-test.sh` checks the setup in throwaway folders.
+
+## The machine's environment and first step
+
+Some machines need something of the labwc session before anything is drawn: the DRM devices wlroots must scan out and render on, the GPU the games use, a panel mounted sideways. Two optional files of `/etc/retrobox/labwc/` say it, for both ways of starting the session (the service and a display manager):
+
+- `environment`: `KEY=VALUE` lines, as labwc's own `environment` file (no quotes, no expansion; `#` starts a comment line), exported by `retrobox-session-labwc` before it starts labwc and Retrobox, so both get them. A line that is not `KEY=VALUE` is skipped and logged.
+- `autostart`: an executable that labwc's autostart runs first, before `retrobox-display` applies the mode, and waits for: the place to turn the output (`wlr-randr --output DSI-1 --transform 90`).
+
+nx-debian's mainline images set both for the Switch.
 
 ## Openbox session
 
-For a machine whose display manager logs the console's user in (no TTY service, no `install.sh`): install `retrobox-session-openbox` and choose its session, `retrobox-openbox` (lightdm: `autologin-session=retrobox-openbox`). `retrobox-openbox-session` then:
+For a machine with LightDM and no labwc: install `retrobox-session-openbox`. It pulls in `retrobox-greeter` and LightDM and sets LightDM up like the labwc one ([above](#login-and-lock-screen-with-lightdm)); the greeter starts `retrobox-openbox` when `retrobox-labwc` is not installed (with another display manager, choose the session `retrobox-openbox` in it by hand). `retrobox-openbox-session` then:
 
 1. runs the [session's steps](#session-steps).
-2. starts Openbox with the first of `~/.config/retrobox/openbox/rc.xml`, `/etc/retrobox/openbox/rc.xml` and this tree's `share/openbox/rc.xml`, which takes the volume keys (`retrobox-volume`) and the power key (left to logind) so that EmulationStation never sees them, and opens every window fullscreen and without borders, as Batocera does (only normal windows: dialogs, menus and splash screens keep their size; the overlay's windows are not managed by Openbox).
+2. starts Openbox with the first of `~/.config/retrobox/openbox/rc.xml`, `/etc/retrobox/openbox/rc.xml` and this tree's `share/openbox/rc.xml`, which takes the volume keys (`retrobox-volume`), Win+L (`loginctl lock-session`) and the power key (left to logind) so that EmulationStation never sees them, and opens every window fullscreen and without borders, as Batocera does (only normal windows: dialogs, menus and splash screens keep their size; the overlay's windows are not managed by Openbox).
 3. once Openbox is up, hides the mouse cursor (the scripts `mouse-hide-x11` and `mouse-show-x11` in `libexec/` hide and show it, through `mouse-cursor-x11`), then starts the picom compositor (vsync, the overlay's translucency; no config file, so no shadows nor fades) and Retrobox. picom's backend is `[openbox] compositor` in `retrobox.ini`: `glx` (the default), `xrender`, `egl`, or `none` for no compositor; `[openbox] unredirect = yes` adds `--unredir-if-possible`, so a fullscreen game with nothing over it skips the compositor (less work per frame on a weak GPU; its own vsync is then what keeps it from tearing), and picom composites again when the overlay opens. If Retrobox ends, Openbox stays up. Missing `unclutter-xfixes` is reported and left alone: the console runs with the cursor visible.
 
 Its log is `~/.local/state/retrobox/logs/openbox-session.log`. With no `install.sh`, nothing writes the polkit rule: the machine writes it, with `retrobox-polkit-rule USER > /etc/polkit-1/rules.d/50-retrobox-console.rules` (power off, reboot, time zone, keyboard, language, the settings helper and the system update for that user). Retrobox finds `retrobox-system-settings` in `/usr/bin`.
@@ -227,7 +226,7 @@ retrobox-system-settings display confirm              keeps it
 retrobox-system-settings display revert               drops it and starts the session over on the kept one
 ```
 
-Like batocera, **nothing changes while the menu is open**: the choice is saved, and when the menu is left the session restarts and applies it before Retrobox starts, so EmulationStation (and every game after it) starts on the final screen and mode. The restart is the session's own: in labwc `retrobox-session-labwc --restart` (labwc ends and the session script starts it again; `[advanced] labwc_on_quit` plays no part); in Openbox the X session ends and the display manager logs the console's user in again (lightdm's `autologin-session`, as set up for this session). No root and no password.
+Like batocera, **nothing changes while the menu is open**: the choice is saved, and when the menu is left the session restarts and applies it before Retrobox starts, so EmulationStation (and every game after it) starts on the final screen and mode. The restart is the session's own: in labwc `retrobox-session-labwc --restart` (labwc ends and the session script starts it again; `[advanced] labwc_on_quit` plays no part); under LightDM (Openbox, or labwc with a display manager) `systemctl restart lightdm`, which the polkit rule lets the console's user do with no password, and the greeter's login follows (the same button three times). No root and no password.
 
 Like batocera too, **a new choice is only kept once it is confirmed**, since a screen can take a mode it lists and still show nothing. When the session starts on it, EmulationStation asks whether to keep it; with no answer in 30 seconds (`RETROBOX_DISPLAY_TRIAL_SECS`), the choice is dropped and the session starts over on the one kept before. A choice still waiting when the session starts again (the machine was restarted, the session died) is dropped as well, so no choice can leave the machine without a picture.
 

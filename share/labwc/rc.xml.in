@@ -44,6 +44,13 @@
         <command>wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle</command>
       </action>
     </keybind>
+    <!-- Lock the screen: retrobox-power-manager answers logind's Lock (the greeter of
+         LightDM when it started the session, else the lock screen of the session itself) -->
+    <keybind key="W-l">
+      <action name="Execute">
+        <command>loginctl lock-session</command>
+      </action>
+    </keybind>
     <!-- Terminal -->
     <keybind key="W-t">
       <action name="Execute">

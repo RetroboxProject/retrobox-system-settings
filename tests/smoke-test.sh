@@ -115,6 +115,12 @@ grep -q "${DATA}/libexec/retrobox-display start" "${HOME}/.config/retrobox/sessi
 grep -q "<command>foot</command>" "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "terminal not rendered"
 grep -q "${WORK}/core/bin/retrobox-screenshot" "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "screenshot not rendered"
 grep -q '@DEFAULT_AUDIO_SOURCE@' "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "wpctl placeholder was clobbered"
+python3 - "${HOME}/.config/retrobox/session-labwc/rc.xml" <<'PY' || fail "Win+L does not lock the session in labwc's rc.xml"
+import sys, xml.dom.minidom as m
+binds = {k.getAttribute("key"): [c.firstChild.data for c in k.getElementsByTagName("command")]
+         for k in m.parse(sys.argv[1]).getElementsByTagName("keybind")}
+sys.exit(0 if binds.get("W-l") == ["loginctl lock-session"] else 1)
+PY
 ! grep -q 'go2tty\|exit-tty' "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "leftovers in rc.xml"
 grep -q '<windowRule identifier="\*">' "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "new windows are not brought to the front"
 python3 -c 'import sys, xml.dom.minidom as m; m.parse(sys.argv[1])' "${HOME}/.config/retrobox/session-labwc/rc.xml" || fail "rc.xml is not valid XML"
@@ -367,6 +373,41 @@ install_sh --tty 8 >/dev/null 2>&1
 [[ "$(cat "${HOME}/.config/retrobox/session-labwc/on_quit")" == "poweroff" ]] || fail "first install must default to poweroff"
 pass "the first install powers off on quit by default"
 
+# --- 9c. the machine's environment and first step (/etc/retrobox/labwc) ---------------------
+mkdir -p "${RETROBOX_SYSCONFDIR}/labwc"
+printf '# a comment\nWLR_DRM_DEVICES=/dev/dri/card1\n\nDRI_PRIME=pci-0000_01_00_0\nnot a variable\n' \
+  >"${RETROBOX_SYSCONFDIR}/labwc/environment"
+printf '#!/bin/sh\necho first-step >>"%s"\n' "${RUNS}" >"${RETROBOX_SYSCONFDIR}/labwc/autostart"
+chmod +x "${RETROBOX_SYSCONFDIR}/labwc/autostart"
+cat >"${STUBS}/labwc" <<SH
+#!/bin/sh
+[ "\$1" = "-C" ] && dir="\$2"
+echo "labwc wlr=\$WLR_DRM_DEVICES" >>"${RUNS}"
+sh "\${dir}/autostart" >/dev/null 2>&1 || true
+printf 'WAYLAND_DISPLAY=wayland-test\n' >"\${RETROBOX_LABWC_ENV_FILE}"
+trap 'kill \$pid 2>/dev/null; exit 0' TERM
+sleep 30 &
+pid=\$!
+wait
+SH
+printf '#!/bin/sh\necho "retrobox prime=$DRI_PRIME" >>"%s"\nexit 0\n' "${RUNS}" >"${WORK}/core/bin/retrobox"
+chmod +x "${STUBS}/labwc" "${WORK}/core/bin/retrobox"
+: >"${RUNS}"
+rm -rf "${XDG_RUNTIME_DIR}/retrobox-session-labwc"
+XDG_VTNR=7 XDG_SESSION_DESKTOP=retrobox-labwc "${ROOT}/bin/retrobox-session-labwc" --display-manager \
+  || fail "session with a machine environment failed: $(tail -5 "${RETROBOX_LABWC_LOG}")"
+grep -qx 'labwc wlr=/dev/dri/card1' "${RUNS}" || fail "labwc did not get the machine's environment: $(cat "${RUNS}")"
+grep -qx 'retrobox prime=pci-0000_01_00_0' "${RUNS}" || fail "retrobox did not get the machine's environment: $(cat "${RUNS}")"
+grep -qx 'first-step' "${RUNS}" || fail "the machine's first step did not run: $(cat "${RUNS}")"
+grep -q "${RETROBOX_SYSCONFDIR}/labwc/autostart" "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" \
+  || fail "the autostart does not name the machine's first step"
+[[ "$(grep -n 'labwc/autostart' "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" | head -1 | cut -d: -f1)" -lt \
+  "$(grep -n 'retrobox-display start' "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" | cut -d: -f1)" ]] \
+  || fail "the machine's first step does not run before retrobox-display"
+grep -q 'not KEY=VALUE, skipped: not a variable' "${RETROBOX_LABWC_LOG}" || fail "a bad line of the environment was not reported"
+rm -rf "${RETROBOX_SYSCONFDIR}/labwc" "${STUB_STATE}/poweroff"
+pass "the machine's environment reaches labwc and retrobox, and its first step runs before anything else"
+
 # --- 10. the resolution is the kernel command line's video=, nothing else -----------------
 RANDR_LOG="${WORK}/randr.log"
 cat >"${STUBS}/wlr-randr" <<SH
@@ -603,6 +644,12 @@ grep -q '<application class="\*" type="normal">' "${OB}/run/retrobox-openbox-rc.
   grep -q '<decor>no</decor>' "${OB}/run/retrobox-openbox-rc.xml" &&
   grep -q '<fullscreen>yes</fullscreen>' "${OB}/run/retrobox-openbox-rc.xml" || fail "windows do not open fullscreen and without borders"
 python3 -c 'import sys, xml.dom.minidom as m; m.parse(sys.argv[1])' "${OB}/run/retrobox-openbox-rc.xml" || fail "Openbox's rc.xml is not valid XML"
+python3 - "${OB}/run/retrobox-openbox-rc.xml" <<'PY' || fail "Win+L does not lock the session in Openbox's rc.xml"
+import sys, xml.dom.minidom as m
+binds = {k.getAttribute("key"): [c.firstChild.data for c in k.getElementsByTagName("command")]
+         for k in m.parse(sys.argv[1]).getElementsByTagName("keybind")}
+sys.exit(0 if binds.get("W-l") == ["loginctl lock-session"] else 1)
+PY
 grep -qx 'picom -b --config /dev/null --backend glx --vsync' "${OB_LOG}" && grep -qx 'retrobox --console' "${OB_LOG}" || fail "autostart: $(cat "${OB_LOG}")"
 grep -qx 'mouse-cursor hide' "${OB_LOG}" || fail "the mouse cursor is not hidden at session start: $(cat "${OB_LOG}")"
 : >"${OB_LOG}"
@@ -675,7 +722,8 @@ pass "the session's steps: the components' (a tarball's first), the machine's an
 # --- 14. retrobox-polkit-rule: the same rule for any session ---------------------------------------
 "${ROOT}/libexec/retrobox-polkit-rule" retrobox >"${WORK}/rule" || fail "retrobox-polkit-rule failed"
 grep -q 'subject.user != "retrobox"' "${WORK}/rule" && grep -q 'timedate1.set-timezone' "${WORK}/rule" && grep -q 'login1.power-off' "${WORK}/rule" || fail "rule wrong: $(cat "${WORK}/rule")"
-! grep -q 'manage-units' "${WORK}/rule" || fail "a unit in a rule without --unit"
+grep -q 'lookup("unit") == "lightdm.service"' "${WORK}/rule" || fail "the rule does not let the user restart LightDM"
+[[ "$(grep -c 'lookup("unit")' "${WORK}/rule")" == 1 ]] || fail "a unit in a rule without --unit, but LightDM's"
 expect_fail "${ROOT}/libexec/retrobox-polkit-rule" 'bad"user'
 pass "retrobox-polkit-rule prints the console's rule, with the unit only when given"
 

@@ -4,9 +4,7 @@
 #   retrobox-system-settings   what every console needs: retrobox-system-settings
 #                              (time zone, keyboard), retrobox-polkit-rule,
 #                              retrobox-volume and the shared helpers
-#   retrobox-session-labwc     the labwc session on a TTY (a systemd service set
-#                              up per user: retrobox-session-install --tty N), or
-#                              for a display manager
+#   retrobox-session-labwc     the labwc (Wayland) session for LightDM
 #                              (/usr/share/wayland-sessions/retrobox-labwc.desktop)
 #   retrobox-session-openbox   the Openbox (X11) session for a display manager
 #                              (/usr/share/xsessions/retrobox-openbox.desktop)
@@ -20,13 +18,12 @@
 #   packaging/build-deb.sh [VERSION] [OUTPUT_DIR]
 #
 # VERSION defaults to the latest tag (v1.2 -> 1.2), else 0.0.0; OUTPUT_DIR to
-# dist/. The labwc session sets itself up: its postinst runs install.sh
-# --machine (every install, upgrade and dpkg-reconfigure; running it again
-# changes nothing), which reads the machine's retrobox.ini under /etc/retrobox
-# ([advanced] labwc_user, else the user with uid 1000), and takes the TTY from
-# its debconf dialog (dpkg-reconfigure; else labwc_tty, else 8); its prerm takes
-# the service away. The Openbox one belongs to the display
-# manager's settings, so it needs nothing.
+# dist/. Both sessions depend on lightdm and retrobox-greeter: LightDM shows
+# the greeter as the login (no autologin) and as the lock screen (a suspend,
+# Win+L), and the greeter starts retrobox-labwc, else retrobox-openbox. Their
+# postinst sets LightDM up (libexec/retrobox-lightdm-config; install.sh --machine
+# for labwc, which also writes the polkit rule for the user who plays) and their
+# postrm takes that away with the last session.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -95,7 +92,7 @@ build() {
 stage="$(new_package retrobox-system-settings)"
 add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-update libexec/retrobox-polkit-rule \
   libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt libexec/retrobox-display \
-  libexec/retrobox-session-steps share/releases.d
+  libexec/retrobox-session-steps libexec/retrobox-lightdm-config share/releases.d
 # the polkit action of retrobox-settings-helper (Debian's keyboard and language, with pkexec)
 mkdir -p "${stage}/usr/share/polkit-1/actions"
 sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
@@ -156,85 +153,26 @@ stage="$(new_package retrobox-session-labwc)"
 add "${stage}" install.sh bin/retrobox-session-labwc libexec/mouse-hide libexec/mouse-show \
   libexec/retrobox-audio-jack libexec/retrobox-session-config share/labwc
 mkdir -p "${stage}/usr/share/doc/retrobox-session-labwc/examples"
-cp "${ROOT}/share/examples/session-labwc.ini" "${ROOT}/share/examples/lightdm-retrobox-labwc.conf" \
-  "${stage}/usr/share/doc/retrobox-session-labwc/examples/"
+cp "${ROOT}/share/examples/session-labwc.ini" "${stage}/usr/share/doc/retrobox-session-labwc/examples/"
 mkdir -p "${stage}/usr/share/wayland-sessions"
 cp "${ROOT}/share/wayland-sessions/retrobox-labwc.desktop" "${stage}/usr/share/wayland-sessions/"
 command_link "${stage}" retrobox-session-install install.sh
 command_link "${stage}" retrobox-session-labwc bin/retrobox-session-labwc
-# The TTY is asked with debconf (a dialog on install and on dpkg-reconfigure)
-cat >"${stage}/DEBIAN/templates" <<'TEMPLATES'
-Template: retrobox-session-labwc/tty
-Type: select
-Choices: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
-Default: 8
-Description: TTY for the Retrobox session:
- The labwc session starts at boot on the virtual terminal chosen here. That
- TTY gives up its login prompt to the session; the others keep theirs (switch
- between them with Ctrl+Alt+F1 to F12). The change applies at the next boot.
-TEMPLATES
-chmod 0644 "${stage}/DEBIAN/templates"
-maintainer_script "${stage}" config <<'SCRIPT'
-#!/bin/sh
-# Asks which TTY the labwc session takes over (on install and on
-# dpkg-reconfigure). Before the first answer the dialog starts from the
-# machine's [advanced] labwc_tty of /etc/retrobox, when it has a valid one.
-set -e
-. /usr/share/debconf/confmodule
-
-# The last [advanced] labwc_tty of the machine's retrobox.ini and its drop-ins
-machine_tty() {
-    for file in /etc/retrobox/retrobox.ini /etc/retrobox/retrobox.ini.d/*.ini; do
-        [ -r "${file}" ] || continue
-        awk -F= '
-            /^[ \t]*\[/ { in_advanced = ($0 ~ /^[ \t]*\[[ \t]*advanced[ \t]*\]/); next }
-            in_advanced && $1 ~ /^[ \t]*labwc_tty[ \t]*$/ { gsub(/[ \t]/, "", $2); value = $2 }
-            END { print value }
-        ' "${file}"
-    done | grep . | tail -n 1
-}
-
-db_fget retrobox-session-labwc/tty seen
-if [ "${RET}" = false ]; then
-    tty="$(machine_tty)"
-    case "${tty}" in
-    [1-9] | 1[0-2]) db_set retrobox-session-labwc/tty "${tty}" ;;
-    esac
-fi
-db_input high retrobox-session-labwc/tty || true
-db_go || true
-exit 0
-SCRIPT
 maintainer_script "${stage}" postinst <<'SCRIPT'
 #!/bin/sh
-# Sets the labwc session up for the machine: the user from retrobox.ini under
-# /etc/retrobox (else the user with uid 1000) and the TTY of the debconf
-# dialog (once answered; else labwc_tty of that retrobox.ini, else tty 8);
-# idempotent. What cannot be set up fails here, so a machine never looks
-# configured when it is not.
+# Sets the session up for the machine: the polkit rule and the settings helper for the user
+# from retrobox.ini under /etc/retrobox (else the user with uid 1000), and LightDM with
+# retrobox-greeter and no autologin. Idempotent. What cannot be set up fails here, so a
+# machine never looks configured when it is not.
 set -e
-. /usr/share/debconf/confmodule
-
 if [ "$1" = configure ]; then
-    tty=""
-    db_fget retrobox-session-labwc/tty seen
-    if [ "${RET}" = true ]; then
-        db_get retrobox-session-labwc/tty
-        tty="${RET}"
-    fi
-    db_stop
-    if [ -n "${tty}" ]; then
-        /opt/retrobox/install.sh --machine --tty "${tty}"
-    else
-        /opt/retrobox/install.sh --machine
-    fi
+    /opt/retrobox/install.sh --machine
 fi
 exit 0
 SCRIPT
 maintainer_script "${stage}" prerm <<'SCRIPT'
 #!/bin/sh
-# Takes away what the postinst set up in the system (the service and the
-# polkit rule). The files in the user's home are the user's: they stay.
+# Takes away the polkit rule. The files in the user's home are the user's: they stay.
 set -e
 case "$1" in
 remove | deconfigure)
@@ -245,25 +183,25 @@ exit 0
 SCRIPT
 maintainer_script "${stage}" postrm <<'SCRIPT'
 #!/bin/sh
-# Forgets the debconf answers when the package is purged.
+# LightDM's setup goes with the last Retrobox session.
 set -e
-if [ "$1" = purge ] && [ -e /usr/share/debconf/confmodule ]; then
-    . /usr/share/debconf/confmodule
-    db_purge
-fi
+case "$1" in
+remove | purge)
+    /opt/retrobox/libexec/retrobox-lightdm-config remove || true
+    ;;
+esac
 exit 0
 SCRIPT
 control "${stage}" retrobox-session-labwc \
-  "retrobox-system-settings (= ${VERSION}), libpam-systemd, util-linux, kbd, labwc, pipewire-pulse, foot | alacritty, dbus-bin, debconf (>= 0.5) | debconf-2.0" \
+  "retrobox-system-settings (= ${VERSION}), lightdm, retrobox-greeter, libpam-systemd, labwc, pipewire-pulse, foot | alacritty, dbus-bin" \
   "dbus-user-session, wlr-randr, wlrctl, xwayland, pulseaudio-utils" \
   "Retrobox as the machine's only interface: labwc session" \
-  "A labwc (Wayland) session started at boot on a TTY by a systemd service," \
-  "for minimal systems with no display manager. The package sets it up by" \
-  "itself, on install, upgrade and dpkg-reconfigure: for the user with uid" \
-  "1000 on tty8, or the user and TTY (labwc_user, labwc_tty) of the" \
-  "[advanced] section of /etc/retrobox/retrobox.ini. With labwc_start =" \
-  "display-manager there, a display manager (LightDM) starts it instead," \
-  "as the Wayland session retrobox-labwc."
+  "A labwc (Wayland) session for LightDM (retrobox-labwc). LightDM is set up" \
+  "to show retrobox-greeter, with no autologin: the greeter is the login and" \
+  "the lock screen (a suspend, Win+L), and starts this session (retrobox-labwc," \
+  "else retrobox-openbox). The package sets it up by itself, on install and" \
+  "upgrade, for the user with uid 1000 or the [advanced] labwc_user of" \
+  "/etc/retrobox/retrobox.ini."
 build "${stage}" retrobox-session-labwc
 
 ## retrobox-session-openbox
@@ -273,11 +211,36 @@ add "${stage}" bin/retrobox-openbox-session libexec/retrobox-openbox-autostart \
 mkdir -p "${stage}/usr/share/xsessions"
 cp "${ROOT}/share/xsessions/retrobox-openbox.desktop" "${stage}/usr/share/xsessions/"
 command_link "${stage}" retrobox-openbox-session bin/retrobox-openbox-session
+# LightDM with retrobox-greeter as its greeter and no autologin: the greeter is the login
+# (the same button three times) and the lock screen. Written only if the administrator has no
+# file of the same name, and taken away with the last Retrobox session.
+maintainer_script "${stage}" postinst <<'SCRIPT'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    /opt/retrobox/libexec/retrobox-lightdm-config install ||
+        echo "retrobox-session-openbox: LightDM was not set up (see above): see /usr/share/doc/retrobox-greeter" >&2
+fi
+exit 0
+SCRIPT
+maintainer_script "${stage}" postrm <<'SCRIPT'
+#!/bin/sh
+# LightDM's setup goes with the last Retrobox session.
+set -e
+case "$1" in
+remove | purge)
+    /opt/retrobox/libexec/retrobox-lightdm-config remove || true
+    ;;
+esac
+exit 0
+SCRIPT
 control "${stage}" retrobox-session-openbox \
-  "retrobox-system-settings (= ${VERSION}), openbox, python3, libxfixes3" \
+  "retrobox-system-settings (= ${VERSION}), lightdm, retrobox-greeter, openbox, python3, libxfixes3" \
   "picom, pulseaudio-utils, x11-xserver-utils" \
   "Retrobox as the machine's only interface: Openbox session" \
-  "An Openbox (X11) session for a display manager (retrobox-openbox), with" \
-  "the picom compositor and Retrobox; a machine adds its own steps in" \
-  "/etc/retrobox/session.d and its own rc.xml."
+  "An Openbox (X11) session for LightDM (retrobox-openbox), with the picom" \
+  "compositor and Retrobox. LightDM is set up to show retrobox-greeter, with" \
+  "no autologin: the greeter is the login and the lock screen (a suspend," \
+  "Win+L), and starts this session when retrobox-labwc is not installed. A machine adds its own steps in /etc/retrobox/session.d and its" \
+  "own rc.xml."
 build "${stage}" retrobox-session-openbox

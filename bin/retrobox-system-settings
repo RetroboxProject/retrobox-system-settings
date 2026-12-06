@@ -38,7 +38,7 @@
 # choice ("<output> <mode>", auto for either) and set saves a new one (output
 # and mode may be auto). Nothing changes on screen until the session starts
 # again: restart does it, as batocera does when the menu closes (labwc:
-# retrobox-session-labwc --restart; Openbox: it ends, and the display manager
+# retrobox-session-labwc --restart; LightDM's sessions: systemctl restart lightdm; Openbox: it ends, and the display manager
 # logs the console's user in again). A new choice is only on trial then:
 # pending says (exit status 0, and prints it) that the one on screen waits for
 # an answer, confirm keeps it and revert drops it and starts the session over
@@ -300,12 +300,23 @@ display_tool() {
 }
 
 # Starts the console's session over so that it applies the saved screen and
-# mode before Retrobox starts. The labwc session has its own restart (labwc
-# ends and the service starts it again); in the Openbox one the X session
-# ends and the display manager logs the console's user in again.
+# mode before Retrobox starts. A session that LightDM started starts over by
+# restarting LightDM (systemctl restart lightdm, no password: the polkit rule);
+# the labwc session on a TTY has its own restart (labwc ends and the service
+# starts it again).
+# Whether LightDM started this session (logind says which service logged it in).
+started_by_lightdm() {
+  [[ -n "${XDG_SESSION_ID:-}" ]] || return 1
+  [[ "$(loginctl show-session "${XDG_SESSION_ID}" -p Service --value 2>/dev/null)" == lightdm ]]
+}
+
 display_restart() {
   local labwc_session
-  if pgrep -u "$(id -u)" -x labwc >/dev/null 2>&1; then
+  if started_by_lightdm; then
+    # the session starts over by restarting LightDM (the polkit rule lets the
+    # console's user do it with no password); the greeter's login follows
+    systemctl restart lightdm.service || fail "cannot restart LightDM"
+  elif pgrep -u "$(id -u)" -x labwc >/dev/null 2>&1; then
     labwc_session="${SELF_DIR}/retrobox-session-labwc"
     [[ -x "${labwc_session}" ]] || labwc_session="$(command -v retrobox-session-labwc 2>/dev/null || true)"
     [[ -n "${labwc_session}" ]] || fail "cannot restart the session: retrobox-session-labwc is not installed"

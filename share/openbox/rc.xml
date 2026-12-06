@@ -3,7 +3,8 @@
      menus. Openbox takes the volume and power keys (EmulationStation would
      ask to configure a keyboard when it saw them) and does what they say:
      the volume through retrobox-volume (Retrobox's overlay when it is there),
-     the power key is left to logind (it only must not reach EmulationStation).
+     the power key is left to logind (it only must not reach EmulationStation),
+     Win+L locks the session (loginctl lock-session).
      Every window an app opens is fullscreen and without borders, as in
      Batocera: a console has no desktop to show around it. Only the "normal"
      windows: dialogs, menus and splash screens keep their size, and
@@ -21,6 +22,11 @@
       <action name="Execute"><command>@LIBEXEC@/retrobox-volume mute</command></action>
     </keybind>
     <keybind key="XF86PowerOff"/>
+    <!-- Win+L locks the screen: retrobox-power-manager answers logind's Lock with
+         LightDM's greeter (the one that asks to log in), else the session's own lock screen -->
+    <keybind key="W-l">
+      <action name="Execute"><command>loginctl lock-session</command></action>
+    </keybind>
   </keyboard>
   <applications>
     <application class="*" type="normal">
