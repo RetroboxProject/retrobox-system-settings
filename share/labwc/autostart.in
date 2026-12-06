@@ -1,13 +1,5 @@
 # Generated from autostart.in by retrobox-session-labwc - do not edit (re-run install.sh instead).
 
-# The machine's own first step, when it has one (@SYSCONF_DIR@/labwc/autostart,
-# an executable): what its hardware needs before anything is drawn, such as
-# turning a panel that is mounted sideways. It runs first and synchronously,
-# so retrobox-display and retrobox start on the turned output.
-if [ -x "@SYSCONF_DIR@/labwc/autostart" ]; then
-  "@SYSCONF_DIR@/labwc/autostart"
-fi
-
 # The kernel command line's video= mode and the screen and resolution chosen in
 # EmulationStation (retrobox-display), applied first and synchronously so
 # retrobox starts on the final screen and resolution.

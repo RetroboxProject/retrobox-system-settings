@@ -627,7 +627,6 @@ render() {
   sed -e "s|@LABWC_DIR@|$(sed_escape "${DATA_DIR}")|g" \
     -e "s|@TERMINAL@|$(sed_escape "${TERMINAL}")|g" \
     -e "s|@SCREENSHOT_CMD@|$(sed_escape "${SCREENSHOT_CMD}")|g" \
-    -e "s|@SYSCONF_DIR@|$(sed_escape "$(retrobox_system_config_dir)")|g" \
     "$1" >"$2"
 }
 

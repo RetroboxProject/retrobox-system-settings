@@ -171,15 +171,6 @@ directory). Everything else is the same: the keyboard, the restart (Win+Shift+R)
 (`~/.local/state/retrobox/logs/labwc-session.log`). When the session ends LightDM takes over, and with autologin
 it starts it again: keep `labwc_on_quit = poweroff` so that quitting Retrobox powers off.
 
-## The machine's environment and first step
-
-Some machines need something of the labwc session before anything is drawn: the DRM devices wlroots must scan out and render on, the GPU the games use, a panel mounted sideways. Two optional files of `/etc/retrobox/labwc/` say it, for both ways of starting the session (the service and a display manager):
-
-- `environment`: `KEY=VALUE` lines, as labwc's own `environment` file (no quotes, no expansion; `#` starts a comment line), exported by `retrobox-session-labwc` before it starts labwc and Retrobox, so both get them. A line that is not `KEY=VALUE` is skipped and logged.
-- `autostart`: an executable that labwc's autostart runs first, before `retrobox-display` applies the mode, and waits for: the place to turn the output (`wlr-randr --output DSI-1 --transform 90`).
-
-nx-debian's mainline images set both for the Switch.
-
 ## Openbox session
 
 For a machine whose display manager logs the console's user in (no TTY service, no `install.sh`): install `retrobox-session-openbox` and choose its session, `retrobox-openbox` (lightdm: `autologin-session=retrobox-openbox`). `retrobox-openbox-session` then:

@@ -88,34 +88,9 @@ readonly ENV_FILE="${RETROBOX_LABWC_ENV_FILE:-${RUNTIME_DIR}/retrobox-session-la
 readonly RESTART_FLAG="${RUNTIME_DIR}/retrobox-session-labwc.restart"
 # Set when retrobox itself ended with status 0 (a normal quit).
 readonly QUIT_FLAG="${RUNTIME_DIR}/retrobox-session-labwc.quit"
-# The machine's environment for the session (see load_machine_env).
-MACHINE_ENV_FILE="$(retrobox_system_config_dir)/labwc/environment"
-readonly MACHINE_ENV_FILE
 
 log() {
   printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"${LOG_FILE}"
-}
-
-# load_machine_env — export the machine's environment for the session:
-# MACHINE_ENV_FILE, KEY=VALUE lines (labwc's own environment format: no
-# quotes, no expansion; '#' starts a comment line), read before labwc and
-# retrobox start, so both get it. It is for what the hardware needs before
-# anything is drawn: the DRM devices wlroots must use (WLR_DRM_DEVICES,
-# WLR_RENDER_DRM_DEVICE), the GPU the games render on (DRI_PRIME)...
-# A line that is not KEY=VALUE is reported and skipped.
-load_machine_env() {
-  local line key
-  [[ -r "${MACHINE_ENV_FILE}" ]] || return 0
-  while IFS= read -r line || [[ -n "${line}" ]]; do
-    [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
-    key="${line%%=*}"
-    if [[ "${line}" != *=* || ! "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-      log "${MACHINE_ENV_FILE}: not KEY=VALUE, skipped: ${line}"
-      continue
-    fi
-    export "${key}=${line#*=}"
-  done <"${MACHINE_ENV_FILE}"
-  log "machine environment from ${MACHINE_ENV_FILE}"
 }
 
 # stop_pid PID NAME — SIGTERM, then SIGKILL if it won't go away.
@@ -303,8 +278,6 @@ if [[ -z "${RETROBOX_BIN}" ]]; then
   echo "error: retrobox-core not found (no retrobox command); install it first" >&2
   exit 1
 fi
-
-load_machine_env
 
 need=(labwc)
 [[ -S "${RUNTIME_DIR}/bus" && -z "${RETROBOX_LABWC_PRIVATE_BUS:-}" ]] || need+=(dbus-run-session)

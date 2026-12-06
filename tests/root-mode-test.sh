@@ -236,7 +236,7 @@ render_config >"${WORK}/out" 2>&1 || fail "rendering labwc's config failed: $(ca
 [[ "$(cat "${WORK}/runtime/labwc/on_quit")" == "poweroff" ]] || fail "the machine does not power off on quit by default"
 [[ -f "${WORK}/runtime/labwc/rc.xml" && -f "${WORK}/runtime/labwc/autostart" && -L "${WORK}/runtime/labwc/themerc-override" ]] ||
   fail "labwc's config was not rendered"
-! grep -rq '@LABWC_DIR@\|@TERMINAL@\|@SCREENSHOT_CMD@\|@SYSCONF_DIR@' "${WORK}/runtime/labwc/rc.xml" "${WORK}/runtime/labwc/autostart" || fail "a placeholder was left in labwc's config"
+! grep -rq '@LABWC_DIR@\|@TERMINAL@\|@SCREENSHOT_CMD@' "${WORK}/runtime/labwc/rc.xml" "${WORK}/runtime/labwc/autostart" || fail "a placeholder was left in labwc's config"
 grep -q "${REPO}" "${WORK}/runtime/labwc/autostart" || fail "labwc's config does not point at the tree that runs"
 write_ini "labwc_user = ${TEST_USER}" "labwc_on_quit = shell"
 render_config >"${WORK}/out" 2>&1 || fail "rendering with labwc_on_quit = shell failed: $(cat "${WORK}/out")"
