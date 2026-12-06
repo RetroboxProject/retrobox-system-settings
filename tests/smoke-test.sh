@@ -373,12 +373,13 @@ install_sh --tty 8 >/dev/null 2>&1
 [[ "$(cat "${HOME}/.config/retrobox/session-labwc/on_quit")" == "poweroff" ]] || fail "first install must default to poweroff"
 pass "the first install powers off on quit by default"
 
-# --- 9c. the machine's environment and first step (/etc/retrobox/labwc) ---------------------
+# --- 9c. the machine's environment (/etc/retrobox/labwc/environment) and its session steps ----
 mkdir -p "${RETROBOX_SYSCONFDIR}/labwc"
 printf '# a comment\nWLR_DRM_DEVICES=/dev/dri/card1\n\nDRI_PRIME=pci-0000_01_00_0\nnot a variable\n' \
   >"${RETROBOX_SYSCONFDIR}/labwc/environment"
-printf '#!/bin/sh\necho first-step >>"%s"\n' "${RUNS}" >"${RETROBOX_SYSCONFDIR}/labwc/autostart"
-chmod +x "${RETROBOX_SYSCONFDIR}/labwc/autostart"
+mkdir -p "${RETROBOX_SYSCONFDIR}/session.d"
+printf '#!/bin/sh\necho first-step >>"%s"\n' "${RUNS}" >"${RETROBOX_SYSCONFDIR}/session.d/10-first-step"
+chmod +x "${RETROBOX_SYSCONFDIR}/session.d/10-first-step"
 cat >"${STUBS}/labwc" <<SH
 #!/bin/sh
 [ "\$1" = "-C" ] && dir="\$2"
@@ -398,15 +399,10 @@ XDG_VTNR=7 XDG_SESSION_DESKTOP=retrobox-labwc "${ROOT}/bin/retrobox-session-labw
   || fail "session with a machine environment failed: $(tail -5 "${RETROBOX_LABWC_LOG}")"
 grep -qx 'labwc wlr=/dev/dri/card1' "${RUNS}" || fail "labwc did not get the machine's environment: $(cat "${RUNS}")"
 grep -qx 'retrobox prime=pci-0000_01_00_0' "${RUNS}" || fail "retrobox did not get the machine's environment: $(cat "${RUNS}")"
-grep -qx 'first-step' "${RUNS}" || fail "the machine's first step did not run: $(cat "${RUNS}")"
-grep -q "${RETROBOX_SYSCONFDIR}/labwc/autostart" "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" \
-  || fail "the autostart does not name the machine's first step"
-[[ "$(grep -n 'labwc/autostart' "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" | head -1 | cut -d: -f1)" -lt \
-  "$(grep -n 'retrobox-display start' "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" | cut -d: -f1)" ]] \
-  || fail "the machine's first step does not run before retrobox-display"
+grep -qx 'first-step' "${RUNS}" || fail "the machine's session step did not run: $(cat "${RUNS}")"
 grep -q 'not KEY=VALUE, skipped: not a variable' "${RETROBOX_LABWC_LOG}" || fail "a bad line of the environment was not reported"
-rm -rf "${RETROBOX_SYSCONFDIR}/labwc" "${STUB_STATE}/poweroff"
-pass "the machine's environment reaches labwc and retrobox, and its first step runs before anything else"
+rm -rf "${RETROBOX_SYSCONFDIR}/labwc" "${RETROBOX_SYSCONFDIR}/session.d" "${STUB_STATE}/poweroff"
+pass "the machine's environment reaches labwc and retrobox, and its session steps run"
 
 # --- 10. the resolution is the kernel command line's video=, nothing else -----------------
 RANDR_LOG="${WORK}/randr.log"
