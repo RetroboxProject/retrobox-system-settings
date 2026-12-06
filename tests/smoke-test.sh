@@ -621,6 +621,8 @@ while [ $# -gt 0 ]; do [ "$1" = --startup ] && exec "$2"; shift; done
 SH
 printf '#!/bin/sh\necho "picom $*" >>"${OB_LOG}"\n' >"${OB}/bin/picom"
 printf '#!/bin/sh\necho "retrobox $*" >>"${OB_LOG}"\n' >"${OB}/bin/retrobox"
+# systemctl: the user manager is there when OB_USER_MANAGER is yes
+printf '#!/bin/sh\necho "systemctl $*" >>"${OB_LOG}"\n[ "${OB_USER_MANAGER:-no}" = yes ]\n' >"${OB}/bin/systemctl"
 # the helper that mouse-hide-x11 and mouse-show-x11 run (they take it from here in the test)
 printf '#!/bin/sh\necho "mouse-cursor $*" >>"${OB_LOG}"\n' >"${OB}/bin/mouse-cursor-x11"
 export RETROBOX_MOUSE_CURSOR_X11="${OB}/bin/mouse-cursor-x11"
@@ -664,6 +666,20 @@ printf '[openbox]\nunredirect = yes\n' >"${OB}/etc/retrobox.ini"
 openbox_session || fail "the Openbox session failed with [openbox] unredirect = yes"
 grep -qx 'picom -b --config /dev/null --backend glx --vsync --unredir-if-possible' "${OB_LOG}" \
   || fail "[openbox] unredirect = yes does not reach picom: $(cat "${OB_LOG}")"
+# with a user manager and the unit: picom runs as retrobox-picom.service, not from the session
+rm -f "${OB}/etc/retrobox.ini"
+OB_USER_MANAGER=yes openbox_session || fail "the Openbox session failed with a user manager"
+grep -qx 'systemctl --user import-environment DISPLAY XAUTHORITY' "${OB_LOG}" \
+  && grep -qx 'systemctl --user restart retrobox-picom.service' "${OB_LOG}" || fail "picom is not run as a unit: $(cat "${OB_LOG}")"
+! grep -q '^picom' "${OB_LOG}" || fail "picom was also run from the session with its unit: $(cat "${OB_LOG}")"
+grep -qx 'retrobox --console' "${OB_LOG}" || fail "Retrobox did not run with picom as a unit"
+# what the unit runs: picom in the foreground, with the same options
+: >"${OB_LOG}"
+PATH="${OB}/bin:${PATH}" "${ROOT}/libexec/retrobox-picom" || fail "retrobox-picom failed"
+grep -qx 'picom --config /dev/null --backend glx --vsync' "${OB_LOG}" || fail "retrobox-picom: $(cat "${OB_LOG}")"
+expect_fail env PATH="${OB}/bin:${PATH}" "${ROOT}/libexec/retrobox-picom" banana
+sed 's|@LIBEXEC@|/opt/retrobox/libexec|g' "${ROOT}/share/systemd/user/retrobox-picom.service.in" | grep -qx 'ExecStart=/opt/retrobox/libexec/retrobox-picom' \
+  || fail "the unit does not run retrobox-picom"
 printf '[openbox]\ncompositor = none\n' >"${OB}/etc/retrobox.ini"
 openbox_session || fail "the Openbox session failed with the machine's rc.xml"
 grep -q "^openbox --config-file ${OB}/etc/openbox/rc.xml " "${OB_LOG}" || fail "the machine's rc.xml not used"

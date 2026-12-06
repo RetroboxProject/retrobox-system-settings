@@ -206,11 +206,15 @@ build "${stage}" retrobox-session-labwc
 
 ## retrobox-session-openbox
 stage="$(new_package retrobox-session-openbox)"
-add "${stage}" bin/retrobox-openbox-session libexec/retrobox-openbox-autostart \
+add "${stage}" bin/retrobox-openbox-session libexec/retrobox-openbox-autostart libexec/retrobox-picom \
   libexec/mouse-hide-x11 libexec/mouse-show-x11 libexec/mouse-cursor-x11 share/openbox
 mkdir -p "${stage}/usr/share/xsessions"
 cp "${ROOT}/share/xsessions/retrobox-openbox.desktop" "${stage}/usr/share/xsessions/"
 command_link "${stage}" retrobox-openbox-session bin/retrobox-openbox-session
+# the compositor as a user unit (the machine can stop it and start it again)
+mkdir -p "${stage}/usr/lib/systemd/user"
+sed "s|@LIBEXEC@|/${RETROBOX_PATH}/libexec|g" "${ROOT}/share/systemd/user/retrobox-picom.service.in" \
+  >"${stage}/usr/lib/systemd/user/retrobox-picom.service"
 # LightDM with retrobox-greeter as its greeter and no autologin: the greeter is the login
 # (the same button three times) and the lock screen. Written only if the administrator has no
 # file of the same name, and taken away with the last Retrobox session.

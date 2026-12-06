@@ -1,0 +1,11 @@
+[Unit]
+Description=Retrobox compositor (picom)
+Documentation=https://github.com/RetroboxProject/retrobox-system-settings
+
+# Started by retrobox-openbox-autostart once Openbox is up, with DISPLAY and
+# XAUTHORITY of the session in the user manager's environment. A unit, not a
+# picom of the session's own, so that a machine can stop it and start it again
+# (the Switch closes it for a suspend and opens it at the resume).
+[Service]
+Type=exec
+ExecStart=@LIBEXEC@/retrobox-picom

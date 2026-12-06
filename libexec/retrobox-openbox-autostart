@@ -2,23 +2,12 @@
 # Started by Openbox in the Retrobox session (retrobox-openbox-session), once
 # the window manager is up: the compositor, then Retrobox.
 #
-# The compositor is picom, for vsync (no tearing) and the overlay's
-# translucency over a game, with no config file (a distribution's
-# /etc/xdg/picom.conf turns on shadows and fades, which a console does not
-# want). Its backend is [openbox] compositor in retrobox.ini: glx (the
-# default), xrender, egl, or none for no compositor. [openbox] unredirect = yes
-# adds --unredir-if-possible: a fullscreen window with nothing over it (a game)
-# is not composited and presents straight to the screen, which saves a copy
-# and a second vsync per frame on a weak GPU; picom composites again as soon as
-# the overlay opens over it. Off by default: the game's own vsync is then the
-# only thing against tearing.
+# The compositor is picom (retrobox-picom: its backend and options are
+# [openbox] in retrobox.ini).
 #
 # Retrobox runs in the background (with --console: the console mode), if it
 # ends Openbox stays up.
 set -euo pipefail
-
-# shellcheck source=libexec/retrobox-common.sh
-source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh"
 
 # The main screen and resolution chosen in EmulationStation (System settings),
 # applied before anything is drawn on it: Retrobox must start on the final mode.
@@ -32,24 +21,16 @@ source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh
 "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/mouse-hide-x11" \
   || echo "mouse cursor: hide failed (see mouse-cursor-x11)"
 
-backend="$(get_retrobox_setting openbox compositor || true)"
-backend="${backend:-glx}"
-unredirect=()
-case "$(get_retrobox_setting openbox unredirect || true)" in
-yes | true | on | 1) unredirect=(--unredir-if-possible) ;;
-"" | no | false | off | 0) ;;
-*) echo "[openbox] unredirect: unknown value (yes or no): left off" ;;
-esac
-case "${backend}" in
-none) echo "compositor: none" ;;
-glx | xrender | egl)
-  if command -v picom >/dev/null 2>&1; then
-    picom -b --config /dev/null --backend "${backend}" --vsync "${unredirect[@]}" || echo "picom failed (backend ${backend})"
-  else
-    echo "compositor: picom is not installed"
-  fi
-  ;;
-*) echo "[openbox] compositor: unknown '${backend}' (glx, xrender, egl or none): no compositor" ;;
-esac
+# The compositor runs as the user unit retrobox-picom.service (a machine can
+# stop it and start it again, around a suspend for instance), with the
+# session's DISPLAY and XAUTHORITY handed to the user manager. Without that unit
+# or a user manager, picom runs in the background from here.
+if [[ -n "${XDG_RUNTIME_DIR:-}" ]] && systemctl --user --quiet cat retrobox-picom.service >/dev/null 2>&1 \
+  && systemctl --user import-environment DISPLAY XAUTHORITY \
+  && systemctl --user restart retrobox-picom.service; then
+  echo "compositor: retrobox-picom.service"
+else
+  "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-picom" --daemon
+fi
 
 retrobox --console &
