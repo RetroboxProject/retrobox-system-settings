@@ -8,7 +8,7 @@
 #   1. apt-get update and apt-get dist-upgrade.
 #   2. Retrobox's packages, from the GitHub releases of the repositories in
 #      the lists of share/releases.d (retrobox.list: retrobox-core,
-#      retrobox-system-settings, retrobox-emulationstation...) and of
+#      retrobox-system-settings, retrostation...) and of
 #      /usr/share/retrobox/releases.d (where each component's package adds
 #      its own: 50-retrobox-overlay.list...), each replaced by a list of the
 #      same name in /etc/retrobox/releases.d, where a machine can add its
@@ -56,7 +56,7 @@ API="${RETROBOX_GITHUB_API:-https://api.github.com}"
 EXCLUDE_RE='dbgsym|debuginfo|debugsource'
 # Any distro marker in an asset name: an asset carrying one is used only when
 # it is the one of this Debian release; assets without any are generic.
-ANY_TAG_RE='(debian|ubuntu|fedora)[-_.]?[0-9]|[._-]fc[0-9]+|[._-]el[0-9]+|trixie|bookworm|bullseye|forky|focal|jammy|noble|resolute|oracular|plucky|questing'
+ANY_TAG_RE='(debian|ubuntu|fedora)[-_.]?[0-9]|[._-]fc[0-9]+|[._-]el[0-9]+|deb[0-9]+[_.]|trixie|bookworm|bullseye|forky|focal|jammy|noble|resolute|oracular|plucky|questing'
 
 log() { printf 'retrobox-update: %s\n' "$*" >&2; }
 warn() { printf 'retrobox-update: warning: %s\n' "$*" >&2; }
@@ -107,12 +107,15 @@ if [[ -z "${DOWNLOAD_ONLY}" && -z "${RETROBOX_UPDATE_INHIBITED:-}" && -d /run/sy
 fi
 
 ARCH="${RETROBOX_UPDATE_ARCH:-$(dpkg --print-architecture)}"
-# this Debian release, as asset names write it ("debian13", "trixie")
+# this Debian release, as asset names write it ("debian13", "deb13",
+# "trixie"); with no version number (testing, sid), any "debNN" build
 TAG_RE="${RETROBOX_UPDATE_TAG_RE:-}"
 if [[ -z "${TAG_RE}" ]]; then
     # shellcheck source=/dev/null
     . /etc/os-release
-    TAG_RE="debian[-_.]?${VERSION_ID:-0}|${VERSION_CODENAME:-none}"
+    deb_re="deb[0-9]+[_.]"
+    [[ -z "${VERSION_ID:-}" ]] || deb_re="deb${VERSION_ID}[_.]"
+    TAG_RE="debian[-_.]?${VERSION_ID:-0}|${deb_re}|${VERSION_CODENAME:-none}"
 fi
 
 export DEBIAN_FRONTEND=noninteractive

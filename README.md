@@ -116,7 +116,7 @@ They are the system's own settings, set with systemd's `timedatectl` and `locale
 
 ### XDP DNS (DNS over TLS)
 
-The *Network settings* also offer **XDP DNS** as a toggle (retrobox-emulationstation's patch 0021), the frontend of `bin/retrobox-xdp-dns`, linked and packaged like the program above:
+The *Network settings* also offer **XDP DNS** as a toggle (retrostation), the frontend of `bin/retrobox-xdp-dns`, linked and packaged like the program above:
 
 ```
 retrobox-xdp-dns on | off | status
@@ -126,7 +126,7 @@ retrobox-xdp-dns on | off | status
 
 ## System update
 
-`retrobox-update` updates a Debian that runs Retrobox as its only interface, in one go: `apt-get update` and `dist-upgrade` (configuration files changed by hand are kept), then Retrobox's own packages, then `apt-get autoremove --purge` and `apt-get clean`. Retrobox has no apt repository yet, so its packages come from the GitHub releases of the repositories in `share/releases.d/retrobox.list` (retrobox-core, this one, retrobox-mangohud, retrobox-emulationstation, retrobox-overlay) and in the lists each component's package installs in `/usr/share/retrobox/releases.d/` (`50-retrobox-overlay.list`, `60-retrobox-greeter.list`...), so a component brings its own repository: the newest release of each (a repository in several lists is read once, where it first appears: the shipped lists first, then the others, by name), and from it the `.deb` files of the packages that are installed and older, checked against the release's `SHA256SUMS`. A list of the same name in `/etc/retrobox/releases.d/` replaces the shipped one, and other lists there add repositories; after a repository, a list can name packages to install when they are not (`REPO PACKAGE...`). `--allow-prereleases` takes pre-releases too, `--no-apt` only does Retrobox's packages, and `--download-only DIR` only downloads and checks them. Sleep and shutdown are held off while it runs.
+`retrobox-update` updates a Debian that runs Retrobox as its only interface, in one go: `apt-get update` and `dist-upgrade` (configuration files changed by hand are kept), then Retrobox's own packages, then `apt-get autoremove --purge` and `apt-get clean`. Retrobox has no apt repository yet, so its packages come from the GitHub releases of the repositories in `share/releases.d/retrobox.list` (retrobox-core, this one, retrobox-mangohud, retrostation, retrobox-overlay) and in the lists each component's package installs in `/usr/share/retrobox/releases.d/` (`50-retrobox-overlay.list`, `60-retrobox-greeter.list`...), so a component brings its own repository: the newest release of each (a repository in several lists is read once, where it first appears: the shipped lists first, then the others, by name), and from it the `.deb` files of the packages that are installed and older, checked against the release's `SHA256SUMS`. A list of the same name in `/etc/retrobox/releases.d/` replaces the shipped one, and other lists there add repositories; after a repository, a list can name packages to install when they are not (`REPO PACKAGE...`); the shipped list does so with `retrostation`, so a console that still has `retrobox-emulationstation` is moved to it (the new package replaces the old one). `--allow-prereleases` takes pre-releases too, `--no-apt` only does Retrobox's packages, and `--download-only DIR` only downloads and checks them. Sleep and shutdown are held off while it runs.
 
 A machine without this package is an ordinary computer, updated the ordinary way.
 

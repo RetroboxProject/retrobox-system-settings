@@ -86,7 +86,7 @@ mkdir -p "${PACKAGES_LISTS}"
 run_update() {
   RETROBOX_GITHUB_API="${BASE}" RETROBOX_SYSCONFDIR="${SYSCONF}" RETROBOX_UPDATE_ARCH=arm64 \
     RETROBOX_PACKAGES_RELEASES_DIRS="${PACKAGES_LISTS}" \
-    RETROBOX_UPDATE_TAG_RE='debian13|trixie' RETROBOX_UPDATE_INSTALLED="${WORK}/installed" \
+    RETROBOX_UPDATE_TAG_RE='debian13|deb13[_.]|trixie' RETROBOX_UPDATE_INSTALLED="${WORK}/installed" \
     RETROBOX_UPDATE_STATE_DIR="${WORK}/state" "${UPDATE}" "$@"
 }
 
@@ -114,6 +114,15 @@ out="$(run_update --download-only "${WORK}/dl2b" 2>"${WORK}/log2b")" || fail "do
 [[ "$(printf '%s\n' "${out}" | grep -c retrobox-overlay)" == 1 ]] || fail "overlay read twice: ${out}"
 pass "a package's list in /usr/share/retrobox/releases.d adds its repository, read once"
 rm -f "${PACKAGES_LISTS}/50-retrobox-overlay.list"
+
+# --- 2c. the shipped list moves retrobox-emulationstation to retrostation ------------------
+release RetroboxProject/retrostation v0.1 retrostation_0.1-1deb13_arm64.deb retrostation_0.1-1deb14_arm64.deb
+printf 'retrobox-core 2.0\nretrobox-emulationstation 1.0\n' >"${WORK}/installed"
+out="$(run_update --download-only "${WORK}/dl2c" 2>"${WORK}/log2c")" || fail "download: $(cat "${WORK}/log2c")"
+[[ "${out}" == "${WORK}/dl2c/RetroboxProject_retrostation/retrostation_0.1-1deb13_arm64.deb" ]] || fail "packages: ${out}"
+pass "retrostation comes in where it is not installed yet, in the build of this Debian release"
+printf 'retrobox-core 1.0\n' >"${WORK}/installed"
+rm -rf "${SITE}/repos/RetroboxProject/retrostation"
 
 # --- 3. a broken checksum stops everything ------------------------------------------------
 printf '%064d  retrobox-core_2.0_all.deb\n' 0 >"${SITE}/dl/RetroboxProject/retrobox-core/SHA256SUMS"

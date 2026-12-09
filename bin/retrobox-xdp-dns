@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # retrobox-xdp-dns: XDP's DNS over TLS (dns.xdp.es), on or off, as a drop-in
 # of systemd-resolved. The terminal command behind the DNS toggle in
-# EmulationStation's network settings (retrobox-emulationstation patch 0021);
+# EmulationStation's network settings (retrostation);
 # just as usable by hand or over ssh.
 #
 #   retrobox-xdp-dns on | off | status
