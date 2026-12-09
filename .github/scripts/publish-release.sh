@@ -58,19 +58,36 @@ checksums "${dir}"
 mapfile -t files < <(find "${dir}" -maxdepth 1 -type f | sort)
 ((${#files[@]} > 0)) || die "${dir} has no files"
 
-if [[ "${mode}" == continuous ]]; then
-    # a release made again, not edited: its date is the push's, and the tag
-    # moves to the commit
-    gh release delete continuous --repo "${repo}" --cleanup-tag --yes 2> /dev/null || true
-    notes="Continuous build of ${sha::7} (version ${version}), made by every push to main."
-    notes+=$'\n\n'"Not a release: it is replaced by the next push. Install it over whatever is there with"
-    notes+=" \`retrobox-update --allow-prereleases\` on a console, or with the packages below."
-    gh release create continuous --repo "${repo}" --target "${sha}" --prerelease \
-        --title "Continuous build (${version})" --notes "${notes}" "${files[@]}"
-elif gh release view "${tag}" --repo "${repo}" > /dev/null 2>&1; then
-    gh release upload "${tag}" "${files[@]}" --repo "${repo}" --clobber
-else
-    flags=(--target "${sha}" --title "${tag}" --generate-notes)
-    [[ -z "${prerelease:-}" ]] || flags+=(--prerelease)
-    gh release create "${tag}" --repo "${repo}" "${flags[@]}" "${files[@]}"
-fi
+publish() {
+    local notes
+    local -a flags
+    if [[ "${mode}" == continuous ]]; then
+        # a release made again, not edited: its date is the push's, and the tag
+        # moves to the commit
+        gh release delete continuous --repo "${repo}" --cleanup-tag --yes 2> /dev/null || true
+        notes="Continuous build of ${sha::7} (version ${version}), made by every push to the default branch."
+        notes+=$'\n\n'"Not a release: it is replaced by the next push. Install it over whatever is there with"
+        notes+=" \`retrobox-update --allow-prereleases\` on a console, or with the packages below."
+        gh release create continuous --repo "${repo}" --target "${sha}" --prerelease \
+            --title "Continuous build (${version})" --notes "${notes}" "${files[@]}"
+    elif gh release view "${tag}" --repo "${repo}" > /dev/null 2>&1; then
+        gh release upload "${tag}" "${files[@]}" --repo "${repo}" --clobber
+    else
+        flags=(--target "${sha}" --title "${tag}" --generate-notes)
+        [[ -z "${prerelease:-}" ]] || flags+=(--prerelease)
+        gh release create "${tag}" --repo "${repo}" "${flags[@]}" "${files[@]}"
+    fi
+}
+
+# GitHub's API fails now and then (HTTP 500), and by then the old continuous
+# release is already deleted: try again before giving up.
+attempts=5
+delay="${PUBLISH_RETRY_DELAY:-15}"
+for ((attempt = 1; attempt <= attempts; attempt++)); do
+    publish && exit 0
+    ((attempt < attempts)) || break
+    printf 'publish-release: attempt %d of %d failed, retrying in %d s\n' \
+        "${attempt}" "${attempts}" "$((attempt * delay))" >&2
+    sleep "$((attempt * delay))"
+done
+die "could not publish ${tag} after ${attempts} attempts"
