@@ -231,7 +231,9 @@ run_session() {
   fi
   log "labwc ready on ${WAYLAND_DISPLAY:-?} (pid ${labwc_pid}); starting ${RETROBOX_BIN}"
 
-  "${RETROBOX_BIN}" --console &
+  # retrobox and what it starts (EmulationStation among them) know which session they run in:
+  # EmulationStation offers its Home mode only in the sessions that can bring a window to the front
+  RETROBOX_SESSION=labwc "${RETROBOX_BIN}" --console &
   app_pid=$!
 
   # Whichever of the two ends first ends the session.

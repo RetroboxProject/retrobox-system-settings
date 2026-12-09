@@ -33,4 +33,6 @@ else
   "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-picom" --daemon
 fi
 
-retrobox --console &
+# retrobox and what it starts (EmulationStation among them) know which session they run in:
+# EmulationStation offers its Home mode only in the sessions that can bring a window to the front
+RETROBOX_SESSION=openbox retrobox --console &

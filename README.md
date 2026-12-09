@@ -182,7 +182,7 @@ Its log is `~/.local/state/retrobox/logs/openbox-session.log`. With no `install.
 
 ## Session steps
 
-Both sessions run `libexec/retrobox-session-steps` at every start (labwc from its autostart, once the compositor is up; Openbox before the window manager): the executables of these folders, in the order of their names, with `RETROBOX_SESSION` set to `labwc` or `openbox`:
+Both sessions run `libexec/retrobox-session-steps` at every start (labwc from its autostart, once the compositor is up; Openbox before the window manager): the executables of these folders, in the order of their names, with `RETROBOX_SESSION` set to `labwc` or `openbox` (retrobox itself, and so EmulationStation, gets the same variable: its Home mode, which keeps the frontend open behind a game, is only offered in these two sessions, where a window can be brought to the front):
 
 1. each component's steps (`[session] steps` of its `component.ini`; retrobox-greeter's power manager, for instance): the components installed from their tarball in retrobox-core's `components/` first, then the packages' (`/usr/share/retrobox/components/`), the first one of each name;
 2. `/etc/retrobox/session.d/`: the machine's (nx-debian puts EmulationStation's defaults for the Switch there);
