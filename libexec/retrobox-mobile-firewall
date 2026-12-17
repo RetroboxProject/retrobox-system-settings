@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# retrobox-mobile-firewall: lets the port of EmulationStation's "configure from
+# your phone" page through the machine's firewall, and takes it back out.
+#
+#   retrobox-mobile-firewall open | close | status
+#
+# EmulationStation (retrostation) serves that page over HTTPS on port 28087, only
+# while its QR screen is open; with nothing listening the port is closed
+# whatever the firewall says. This only makes sure the firewall does not stand
+# in the way of the phone, from the private networks (10/8, 172.16/12,
+# 192.168/16) and nowhere else.
+#
+# One firewall is used, never two: the one that is running (firewalld or ufw);
+# if both are, the one the operating system ships (firewalld on Fedora and the
+# Red Hat family, ufw on Debian and Ubuntu). With none running there is nothing
+# to open and nothing is installed or switched on. What `open` did is written
+# in a state file, so `close` undoes exactly that, with the firewall it was
+# done with, and a second `open` or `close` changes nothing. The package runs
+# `open` when it is installed and `close` when it is removed.
+#
+# Run as root. A failure exits with 1 and its last line is "Error: <why>".
+#
+# For the tests: RETROBOX_MOBILE_PORT, RETROBOX_MOBILE_FIREWALL_STATE (the state
+# file), RETROBOX_OS_RELEASE (an os-release file) and RETROBOX_MOBILE_NO_ROOT=1.
+set -euo pipefail
+
+readonly PORT="${RETROBOX_MOBILE_PORT:-28087}"
+readonly STATE_FILE="${RETROBOX_MOBILE_FIREWALL_STATE:-/var/lib/retrobox/mobile-config-firewall}"
+readonly OS_RELEASE="${RETROBOX_OS_RELEASE:-/etc/os-release}"
+readonly COMMENT="retrobox-mobile-config"
+readonly SOURCES=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16)
+
+fail() {
+  echo "Error: $*"
+  exit 1
+}
+
+# the firewalls that are running, one per line
+running_firewalls() {
+  if command -v firewall-cmd >/dev/null 2>&1 && [[ "$(firewall-cmd --state 2>/dev/null || true)" == running ]]; then
+    echo firewalld
+  fi
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -n 1 | grep -q '^Status: active'; then
+    echo ufw
+  fi
+}
+
+# the firewall the operating system ships
+default_firewall() {
+  local ids=""
+  if [[ -r "${OS_RELEASE}" ]]; then
+    # shellcheck source=/dev/null
+    ids="$(. "${OS_RELEASE}" 2>/dev/null && echo "${ID:-} ${ID_LIKE:-}")"
+  fi
+  case " ${ids} " in
+    *" debian "* | *" ubuntu "*) echo ufw ;;
+    *) echo firewalld ;;
+  esac
+}
+
+# the firewall to open the port in: the running one, or the operating system's if both are; empty if none runs
+choose_firewall() {
+  local running
+  running="$(running_firewalls)"
+  case "$(printf '%s' "${running}" | grep -c .)" in
+    0) ;;
+    1) echo "${running}" ;;
+    *) default_firewall ;;
+  esac
+}
+
+firewalld_rule() {
+  printf 'rule family="ipv4" source address="%s" port port="%s" protocol="tcp" accept' "$1" "${PORT}"
+}
+
+ufw_rule() {
+  printf 'proto tcp from %s to any port %s' "$1" "${PORT}"
+}
+
+open_firewalld() {
+  local source rule
+  for source in "${SOURCES[@]}"; do
+    rule="$(firewalld_rule "${source}")"
+    # permanent, and in the running firewall too (no reload, which would touch every other rule)
+    firewall-cmd --permanent --query-rich-rule="${rule}" >/dev/null 2>&1 || firewall-cmd --permanent --add-rich-rule="${rule}" >/dev/null
+    firewall-cmd --query-rich-rule="${rule}" >/dev/null 2>&1 || firewall-cmd --add-rich-rule="${rule}" >/dev/null
+  done
+}
+
+close_firewalld() {
+  local source rule
+  for source in "${SOURCES[@]}"; do
+    rule="$(firewalld_rule "${source}")"
+    if firewall-cmd --permanent --query-rich-rule="${rule}" >/dev/null 2>&1; then
+      firewall-cmd --permanent --remove-rich-rule="${rule}" >/dev/null || true
+    fi
+    if firewall-cmd --query-rich-rule="${rule}" >/dev/null 2>&1; then
+      firewall-cmd --remove-rich-rule="${rule}" >/dev/null || true
+    fi
+  done
+}
+
+open_ufw() {
+  local source
+  for source in "${SOURCES[@]}"; do
+    # (ufw skips a rule that is already there)
+    # shellcheck disable=SC2046  # the rule is words
+    ufw allow $(ufw_rule "${source}") comment "${COMMENT}" >/dev/null
+  done
+}
+
+close_ufw() {
+  local source
+  for source in "${SOURCES[@]}"; do
+    # shellcheck disable=SC2046  # the rule is words
+    ufw --force delete allow $(ufw_rule "${source}") >/dev/null 2>&1 || true
+  done
+}
+
+do_open() {
+  local backend
+  backend="$(choose_firewall)"
+  if [[ -z "${backend}" ]]; then
+    echo "No firewall is running: nothing to open."
+    return 0
+  fi
+
+  # if it was open in another firewall, that one is closed first: never two
+  if [[ -s "${STATE_FILE}" && "$(<"${STATE_FILE}")" != "${backend}" ]]; then
+    do_close
+  fi
+
+  "open_${backend}"
+  mkdir -p -- "$(dirname -- "${STATE_FILE}")"
+  printf '%s\n' "${backend}" >"${STATE_FILE}"
+  echo "Port ${PORT}/tcp open in ${backend} for the private networks."
+}
+
+do_close() {
+  if [[ ! -s "${STATE_FILE}" ]]; then
+    echo "Nothing to close: the port was not opened by this."
+    return 0
+  fi
+
+  local backend
+  backend="$(<"${STATE_FILE}")"
+  case "${backend}" in
+    firewalld | ufw)
+      # (a firewall that is gone has nothing left to undo)
+      if command -v "$([[ "${backend}" == firewalld ]] && echo firewall-cmd || echo ufw)" >/dev/null 2>&1; then
+        "close_${backend}"
+      fi
+      ;;
+    *) fail "the state file ${STATE_FILE} says '${backend}', which is not a firewall of this" ;;
+  esac
+
+  rm -f -- "${STATE_FILE}"
+  echo "Port ${PORT}/tcp closed in ${backend}."
+}
+
+do_status() {
+  if [[ -s "${STATE_FILE}" ]]; then
+    echo "open $(<"${STATE_FILE}")"
+  elif [[ -z "$(choose_firewall)" ]]; then
+    echo "no-firewall"
+  else
+    echo "closed"
+  fi
+}
+
+main() {
+  if [[ "${RETROBOX_MOBILE_NO_ROOT:-}" != 1 && "${EUID}" -ne 0 && "${1:-}" != status ]]; then
+    fail "run it as root"
+  fi
+
+  case "${1:-}" in
+    open) do_open ;;
+    close) do_close ;;
+    status) do_status ;;
+    *) fail "usage: retrobox-mobile-firewall open | close | status" ;;
+  esac
+}
+
+main "$@"

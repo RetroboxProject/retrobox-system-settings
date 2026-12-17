@@ -114,6 +114,16 @@ retrobox-system-settings display available | outputs | modes [OUTPUT] | get | se
 
 They are the system's own settings, set with systemd's `timedatectl` and `localectl`, so they end up where the distribution keeps them (`/etc/localtime`; `/etc/default/keyboard` on Debian, which the session reads, and which also sets the text console; `/etc/default/locale` or `/etc/locale.conf`) and are read back from there. The layouts and variants are XKB's (`/usr/share/X11/xkb/rules/evdev.lst`); a new layout keeps the model and options the system had. Debian doesn't let `localed` set the keyboard nor the language (its D-Bus policy, `systemd-localed-read-only.conf`, rejects `SetX11Keyboard` and `SetLocale`), so where there is a `/etc/default/keyboard` or a `/etc/default/locale` the program runs `libexec/retrobox-settings-helper` as root with `pkexec` instead: it only changes `XKBLAYOUT` and `XKBVARIANT` there, to a layout and variant XKB lists, or `LANG`, to a UTF-8 locale the system has. It has its own polkit action, `org.retroboxproject.system-settings.set`, which names a root-owned copy of it: the package's, or the one `install.sh` puts in `/usr/local/libexec/retrobox-system-settings/` (with the action in `/usr/share/polkit-1/actions/`; `--uninstall` removes both). It needs `pkexec` (`apt install pkexec`). A language is a locale's language and territory (`es_ES`), set as `LANG`; only the system's UTF-8 locales are offered (`localectl list-locales`), so on Debian a language must be generated first (add `es_ES.UTF-8 UTF-8` to `/etc/locale.gen` and run `sudo locale-gen`, or `sudo dpkg-reconfigure locales`). EmulationStation offers the ones it has a translation for and follows the system's language. A new time zone applies at once; a new keyboard layout or language when the session starts again, which EmulationStation offers. No password is asked: the polkit rule below lets your user do these three things. When it can't (no systemd, no rule), EmulationStation shows why.
 
+### Configure from your phone (firewall)
+
+EmulationStation (retrostation) has *System settings > Configure from your phone*: a QR code that opens, in a phone on the same network, a small page (`https://<the machine's address>:28087/index.html`) to set what is hard to type with a controller (RetroAchievements' login, the scrapers' keys). Retrostation serves that page **only while the QR screen is open**, so with nothing listening the port is closed whatever the firewall says. This package's part is to keep the firewall out of the phone's way, `libexec/retrobox-mobile-firewall` (linked as `retrobox-mobile-firewall`, run as root):
+
+```
+retrobox-mobile-firewall open | close | status
+```
+
+It uses **one** firewall, the one that is running (firewalld or ufw); if both are, the one the system ships (firewalld on Fedora, ufw on Debian and Ubuntu). With none running it does nothing and installs nothing. `open` allows TCP port 28087 from the private networks only (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`: three rules; firewalld also in its running configuration, with no reload) and records the firewall it used in `/var/lib/retrobox/mobile-config-firewall`; `close` removes exactly those rules from that firewall and the record, so it is fully undone, and neither does anything twice. The package runs `open` when it is installed and `close` when it is removed (`prerm`); the tarball does not, so there it is `sudo retrobox-mobile-firewall open` by hand. The component announces the `mobile-config` capability, which is what retrostation looks for before offering the entry. `tests/mobile-firewall-test.sh` runs it against fake `firewall-cmd` and `ufw`.
+
 ### XDP DNS (DNS over TLS)
 
 The *Network settings* also offer **XDP DNS** as a toggle (retrostation), the frontend of `bin/retrobox-xdp-dns`, linked and packaged like the program above:
@@ -257,7 +267,7 @@ install.sh    the installer: --check, install, --uninstall
 bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-system-settings, retrobox-xdp-dns
 libexec/      display switcher, retrobox-display (main screen and mode), audio jack, mouse-hide, mouse-show, mouse-hide-x11, mouse-show-x11, mouse-cursor-x11,
               retrobox-common.sh (settings, keyboard), retrobox-openbox-autostart, retrobox-session-steps,
-              retrobox-polkit-rule, retrobox-settings-helper, retrobox-volume
+              retrobox-polkit-rule, retrobox-settings-helper, retrobox-volume, retrobox-mobile-firewall
 share/        labwc config templates, Openbox's rc.xml, the xsession entry, the polkit action
 tests/        smoke-test.sh (stand-in commands, throwaway HOME), display-test.sh (wlr-randr and xrandr stand-ins)
 packaging/    build-deb.sh (the three packages), build-tarball.sh (the component tarball); .github/workflows/build.yml publishes them

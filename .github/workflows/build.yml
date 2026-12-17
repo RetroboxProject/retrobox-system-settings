@@ -56,6 +56,8 @@ jobs:
         run: tests/lightdm-config-test.sh
       - name: Root-mode test (the package's setup)
         run: sudo tests/root-mode-test.sh
+      - name: Mobile config firewall test (fake firewalld and ufw)
+        run: tests/mobile-firewall-test.sh
       - name: Update test (retrobox-update, fake GitHub API)
         run: |
           sudo apt-get install -y -qq jq

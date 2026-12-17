@@ -92,7 +92,7 @@ build() {
 stage="$(new_package retrobox-system-settings)"
 add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-update libexec/retrobox-polkit-rule \
   libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt libexec/retrobox-display \
-  libexec/retrobox-session-steps libexec/retrobox-lightdm-config share/releases.d
+  libexec/retrobox-session-steps libexec/retrobox-lightdm-config libexec/retrobox-mobile-firewall share/releases.d
 # the polkit action of retrobox-settings-helper (Debian's keyboard and language, with pkexec)
 mkdir -p "${stage}/usr/share/polkit-1/actions"
 sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
@@ -110,6 +110,7 @@ command_link "${stage}" retrobox-xdp-dns bin/retrobox-xdp-dns
 command_link "${stage}" retrobox-polkit-rule libexec/retrobox-polkit-rule
 command_link "${stage}" retrobox-update bin/retrobox-update
 command_link "${stage}" retrobox-apt libexec/retrobox-apt
+command_link "${stage}" retrobox-mobile-firewall libexec/retrobox-mobile-firewall
 # /etc/sudoers.d, both conffiles (the administrator may remove them; sudo
 # ignores a file that is not 0440): sudo's password prompt showing what is
 # typed (an asterisk per character), and no password for the retrobox group's
@@ -130,6 +131,19 @@ maintainer_script "${stage}" postinst <<'SCRIPT'
 set -e
 if [ "$1" = configure ] && ! getent group retrobox >/dev/null 2>&1; then
     addgroup --system retrobox >/dev/null 2>&1 || groupadd --system retrobox
+fi
+# the port of EmulationStation's "configure from your phone" page, in the firewall that runs (if one does);
+# a failure here never stops the install
+if [ "$1" = configure ]; then
+    /opt/retrobox/libexec/retrobox-mobile-firewall open || echo "retrobox-system-settings: the firewall was not changed" >&2
+fi
+SCRIPT
+# takes that port out of the firewall when the package goes (the program is still there in prerm)
+maintainer_script "${stage}" prerm <<'SCRIPT'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+    /opt/retrobox/libexec/retrobox-mobile-firewall close || echo "retrobox-system-settings: the firewall was not changed" >&2
 fi
 SCRIPT
 control "${stage}" retrobox-system-settings "bash, systemd" \
