@@ -56,7 +56,7 @@ jobs:
         run: tests/lightdm-config-test.sh
       - name: Root-mode test (the package's setup)
         run: sudo tests/root-mode-test.sh
-      - name: Mobile config firewall test (fake firewalld and ufw)
+      - name: Mobile config firewall test (fake firewalld, ufw and iptables)
         run: tests/mobile-firewall-test.sh
       - name: Update test (retrobox-update, fake GitHub API)
         run: |

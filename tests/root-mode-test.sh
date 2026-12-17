@@ -43,7 +43,7 @@ TEST_UID="$(id -u "${TEST_USER}")"
 # --- stand-in commands and a fake systemd -------------------------------------------
 STUBS="${WORK}/stubs"
 mkdir -p "${WORK}/etc-retrobox/retrobox.ini.d" "${STUBS}" "${WORK}/core/bin" "${WORK}/units" "${WORK}/state" "${WORK}/systemd"
-for cmd in labwc pipewire-pulse foot dbus-run-session wlr-randr wpctl Xwayland chvt pkcheck; do
+for cmd in labwc pipewire-pulse foot dbus-run-session wlr-randr wpctl Xwayland chvt pkcheck iptables; do
   printf '#!/bin/sh\nexit 0\n' >"${STUBS}/${cmd}"
 done
 printf '#!/bin/sh\nexit 0\n' >"${WORK}/core/bin/retrobox"

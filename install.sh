@@ -242,6 +242,8 @@ detect_pm() {
 pkg_name() {
   case "$1:$2" in
   *:labwc) echo labwc ;;
+  dnf:firewall) echo iptables-nft ;;
+  *:firewall) echo iptables ;;
   *:terminal) echo foot ;;
   *:wlr-randr) echo wlr-randr ;;
   *:wireplumber) echo wireplumber ;;
@@ -324,6 +326,9 @@ check_dependencies() {
   fi
   check_required terminal "terminal (foot or alacritty)" foot alacritty
   check_required dbus "dbus-run-session" dbus-run-session
+  # a firewall for the phone page (firewalld, ufw, else plain iptables); their tools live in sbin
+  local PATH="${PATH}:/usr/sbin:/sbin"
+  check_required firewall "a firewall (firewalld, ufw or iptables)" firewall-cmd ufw iptables
   if have systemctl && ! user_unit_exists dbus.socket; then
     warn "no systemd user bus (dbus-user-session): the session falls back to a private bus, with a second set of portals"
     MISSING_OPTIONAL+=(dbus-user-session)

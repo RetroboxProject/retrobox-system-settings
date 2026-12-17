@@ -2,7 +2,7 @@
 # retrobox-mobile-firewall: lets the port of EmulationStation's "configure from
 # your phone" page through the machine's firewall, and takes it back out.
 #
-#   retrobox-mobile-firewall open | close | status
+#   retrobox-mobile-firewall open | close | status | restore
 #
 # EmulationStation (retrostation) serves that page over HTTPS on port 28087, only
 # while its QR screen is open; with nothing listening the port is closed
@@ -12,11 +12,15 @@
 #
 # One firewall is used, never two: the one that is running (firewalld or ufw);
 # if both are, the one the operating system ships (firewalld on Fedora and the
-# Red Hat family, ufw on Debian and Ubuntu). With none running there is nothing
-# to open and nothing is installed or switched on. What `open` did is written
-# in a state file, so `close` undoes exactly that, with the firewall it was
-# done with, and a second `open` or `close` changes nothing. The package runs
-# `open` when it is installed and `close` when it is removed.
+# Red Hat family, ufw on Debian and Ubuntu). With neither, plain iptables is used
+# if it filters the input (a policy or a rule that drops or rejects): its rules
+# live in a chain of their own, RETROBOX-MOBILE, which is all that `close` takes
+# away, and `restore` (run at boot by a service) puts it back, as iptables keeps
+# nothing over a reboot. With no firewall at all there is nothing to open and
+# nothing is installed or switched on. What `open` did is written in a state
+# file, so `close` undoes exactly that, with the firewall it was done with, and
+# a second `open` or `close` changes nothing. The package runs `open` when it
+# is installed and `close` when it is removed.
 #
 # Run as root. A failure exits with 1 and its last line is "Error: <why>".
 #
@@ -24,10 +28,16 @@
 # file), RETROBOX_OS_RELEASE (an os-release file) and RETROBOX_MOBILE_NO_ROOT=1.
 set -euo pipefail
 
+# the firewall tools live in sbin, which a user's PATH may lack (Debian): the test sets this empty
+if [[ -n "${RETROBOX_MOBILE_PATH_EXTRA-/usr/sbin:/sbin}" ]]; then
+  PATH="${PATH}:${RETROBOX_MOBILE_PATH_EXTRA-/usr/sbin:/sbin}"
+fi
+
 readonly PORT="${RETROBOX_MOBILE_PORT:-28087}"
 readonly STATE_FILE="${RETROBOX_MOBILE_FIREWALL_STATE:-/var/lib/retrobox/mobile-config-firewall}"
 readonly OS_RELEASE="${RETROBOX_OS_RELEASE:-/etc/os-release}"
 readonly COMMENT="retrobox-mobile-config"
+readonly CHAIN="RETROBOX-MOBILE"
 readonly SOURCES=(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16)
 
 fail() {
@@ -43,6 +53,12 @@ running_firewalls() {
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | head -n 1 | grep -q '^Status: active'; then
     echo ufw
   fi
+}
+
+# whether plain iptables filters the input: a policy or a rule that drops or rejects
+iptables_filters() {
+  command -v iptables >/dev/null 2>&1 || return 1
+  iptables -w -S INPUT 2>/dev/null | grep -Eq '^-P INPUT (DROP|REJECT)|-j (DROP|REJECT)'
 }
 
 # the firewall the operating system ships
@@ -63,7 +79,11 @@ choose_firewall() {
   local running
   running="$(running_firewalls)"
   case "$(printf '%s' "${running}" | grep -c .)" in
-    0) ;;
+    0)
+      if iptables_filters; then
+        echo iptables
+      fi
+      ;;
     1) echo "${running}" ;;
     *) default_firewall ;;
   esac
@@ -117,6 +137,36 @@ close_ufw() {
   done
 }
 
+# iptables: a chain of its own, reached by one jump from INPUT for this port
+open_iptables() {
+  local source
+  iptables -w -n -L "${CHAIN}" >/dev/null 2>&1 || iptables -w -N "${CHAIN}"
+  for source in "${SOURCES[@]}"; do
+    iptables -w -C "${CHAIN}" -s "${source}" -p tcp --dport "${PORT}" -j ACCEPT 2>/dev/null ||
+      iptables -w -A "${CHAIN}" -s "${source}" -p tcp --dport "${PORT}" -j ACCEPT
+  done
+  iptables -w -C INPUT -p tcp --dport "${PORT}" -j "${CHAIN}" 2>/dev/null ||
+    iptables -w -I INPUT 1 -p tcp --dport "${PORT}" -j "${CHAIN}"
+}
+
+close_iptables() {
+  while iptables -w -C INPUT -p tcp --dport "${PORT}" -j "${CHAIN}" 2>/dev/null; do
+    iptables -w -D INPUT -p tcp --dport "${PORT}" -j "${CHAIN}" || break
+  done
+  if iptables -w -n -L "${CHAIN}" >/dev/null 2>&1; then
+    iptables -w -F "${CHAIN}" || true
+    iptables -w -X "${CHAIN}" || true
+  fi
+}
+
+# the program a firewall is run with
+firewall_command() {
+  case "$1" in
+    firewalld) echo firewall-cmd ;;
+    *) echo "$1" ;;
+  esac
+}
+
 do_open() {
   local backend
   backend="$(choose_firewall)"
@@ -145,9 +195,9 @@ do_close() {
   local backend
   backend="$(<"${STATE_FILE}")"
   case "${backend}" in
-    firewalld | ufw)
+    firewalld | ufw | iptables)
       # (a firewall that is gone has nothing left to undo)
-      if command -v "$([[ "${backend}" == firewalld ]] && echo firewall-cmd || echo ufw)" >/dev/null 2>&1; then
+      if command -v "$(firewall_command "${backend}")" >/dev/null 2>&1; then
         "close_${backend}"
       fi
       ;;
@@ -156,6 +206,14 @@ do_close() {
 
   rm -f -- "${STATE_FILE}"
   echo "Port ${PORT}/tcp closed in ${backend}."
+}
+
+# at boot: iptables keeps nothing over a reboot, so what `open` did with it is done again
+do_restore() {
+  if [[ -s "${STATE_FILE}" && "$(<"${STATE_FILE}")" == iptables ]] && command -v iptables >/dev/null 2>&1; then
+    open_iptables
+    echo "Port ${PORT}/tcp open in iptables again."
+  fi
 }
 
 do_status() {
@@ -177,7 +235,8 @@ main() {
     open) do_open ;;
     close) do_close ;;
     status) do_status ;;
-    *) fail "usage: retrobox-mobile-firewall open | close | status" ;;
+    restore) do_restore ;;
+    *) fail "usage: retrobox-mobile-firewall open | close | status | restore" ;;
   esac
 }
 

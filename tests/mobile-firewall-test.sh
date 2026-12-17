@@ -55,9 +55,32 @@ case "$1" in
     grep -vFx -- "$*" "${dir}/ufw.rules" >"${dir}/ufw.new"; mv "${dir}/ufw.new" "${dir}/ufw.rules" ;;
 esac
 FAKE
-chmod +x "${WORK}/bin/firewall-cmd" "${WORK}/bin/ufw"
+# an iptables that filters when fw/ipt-drop exists; its rules are "<chain> <arguments>" in fw/ipt.rules, its chains in fw/ipt.chains
+cat >"${WORK}/bin/iptables" <<'FAKE'
+#!/usr/bin/env bash
+dir="$(dirname "$0")/../fw"
+touch "${dir}/ipt.rules" "${dir}/ipt.chains"
+args=("$@")
+[[ "${args[0]}" == -w ]] && args=("${args[@]:1}")
+action="${args[0]}"
+case "${action}" in
+  -S)
+    [[ -e "${dir}/ipt-drop" ]] && echo "-P INPUT DROP" || echo "-P INPUT ACCEPT"
+    sed -n 's/^INPUT //p' "${dir}/ipt.rules" ;;
+  -n) grep -qFx -- "${args[2]}" "${dir}/ipt.chains" ;;
+  -N) printf '%s\n' "${args[1]}" >>"${dir}/ipt.chains" ;;
+  -X) grep -vFx -- "${args[1]}" "${dir}/ipt.chains" >"${dir}/ipt.new"; mv "${dir}/ipt.new" "${dir}/ipt.chains" ;;
+  -F) grep -v -- "^${args[1]} " "${dir}/ipt.rules" >"${dir}/ipt.new"; mv "${dir}/ipt.new" "${dir}/ipt.rules" ;;
+  -C) grep -qFx -- "${args[*]:1}" "${dir}/ipt.rules" ;;
+  -A) printf '%s\n' "${args[*]:1}" >>"${dir}/ipt.rules" ;;
+  -I) printf '%s %s\n' "${args[1]}" "${args[*]:3}" >>"${dir}/ipt.rules" ;;
+  -D) grep -vFx -m1 -- "${args[*]:1}" "${dir}/ipt.rules" >"${dir}/ipt.new" || true; mv "${dir}/ipt.new" "${dir}/ipt.rules" ;;
+esac
+FAKE
+chmod +x "${WORK}/bin/firewall-cmd" "${WORK}/bin/ufw" "${WORK}/bin/iptables"
 
 export RETROBOX_MOBILE_NO_ROOT=1
+export RETROBOX_MOBILE_PATH_EXTRA=
 export RETROBOX_MOBILE_FIREWALL_STATE="${WORK}/state"
 export RETROBOX_MOBILE_PORT=28087
 printf 'ID=debian\n' >"${WORK}/os-debian"
@@ -120,6 +143,35 @@ rm -f "${WORK}/fw/firewalld"
 touch "${WORK}/fw/ufw"
 run close >/dev/null
 check "close undoes what was done, in the firewall it was done with" test "$(lines "${WORK}/fw/fd.perm")" = 0
+
+# plain iptables: only if it filters, and only when neither firewalld nor ufw runs
+reset
+run open >/dev/null
+check "iptables that does not filter: nothing is done" test ! -e "${WORK}/state"
+touch "${WORK}/fw/ipt-drop"
+run open >/dev/null
+check "iptables: the state says so" test "$(cat "${WORK}/state")" = iptables
+check "iptables: 3 rules in the chain" test "$(grep -c '^RETROBOX-MOBILE ' "${WORK}/fw/ipt.rules")" = 3
+check "iptables: one jump from INPUT, for the port" grep -qFx 'INPUT -p tcp --dport 28087 -j RETROBOX-MOBILE' "${WORK}/fw/ipt.rules"
+run open >/dev/null
+check "iptables: a second open adds nothing" test "$(lines "${WORK}/fw/ipt.rules")" = 4
+check "iptables: status is open" test "$(run status)" = "open iptables"
+# a reboot: the rules are gone and the state stays
+rm -f "${WORK}/fw/ipt.rules" "${WORK}/fw/ipt.chains"
+run restore >/dev/null
+check "iptables: restore puts them back" test "$(lines "${WORK}/fw/ipt.rules")" = 4
+run restore >/dev/null
+check "iptables: a second restore adds nothing" test "$(lines "${WORK}/fw/ipt.rules")" = 4
+run close >/dev/null
+check "iptables: close takes the rules and the chain away" test "$(lines "${WORK}/fw/ipt.rules"):$(lines "${WORK}/fw/ipt.chains")" = 0:0
+check "iptables: close forgets the state" test ! -e "${WORK}/state"
+run restore >/dev/null
+check "restore with no state does nothing" test "$(lines "${WORK}/fw/ipt.rules")" = 0
+# ufw running: iptables is left alone
+touch "${WORK}/fw/ufw"
+run open >/dev/null
+check "ufw wins over iptables" test "$(cat "${WORK}/state"):$(lines "${WORK}/fw/ipt.rules")" = ufw:0
+run close >/dev/null
 
 # without root and not for the tests, it refuses
 check "refused without root" bash -c "! RETROBOX_MOBILE_NO_ROOT= '${TOOL}' open >/dev/null 2>&1 || [ \"\$(id -u)\" = 0 ]"

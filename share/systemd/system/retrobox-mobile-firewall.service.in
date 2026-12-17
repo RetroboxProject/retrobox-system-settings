@@ -1,0 +1,17 @@
+[Unit]
+Description=Port of the phone configuration page in iptables (Retrobox)
+Documentation=man:iptables(8)
+# iptables keeps nothing over a reboot: what retrobox-mobile-firewall open did with it is done again.
+# Only if open did something with iptables (the firewalls that keep their own rules need nothing).
+ConditionPathExists=/var/lib/retrobox/mobile-config-firewall
+Wants=network-pre.target
+Before=network-pre.target
+After=netfilter-persistent.service iptables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@LIBEXEC@/retrobox-mobile-firewall restore
+
+[Install]
+WantedBy=multi-user.target

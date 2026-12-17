@@ -111,6 +111,10 @@ command_link "${stage}" retrobox-polkit-rule libexec/retrobox-polkit-rule
 command_link "${stage}" retrobox-update bin/retrobox-update
 command_link "${stage}" retrobox-apt libexec/retrobox-apt
 command_link "${stage}" retrobox-mobile-firewall libexec/retrobox-mobile-firewall
+# puts the iptables rules of the phone page's port back at boot (only when open used plain iptables)
+mkdir -p "${stage}/usr/lib/systemd/system"
+sed "s|@LIBEXEC@|/${RETROBOX_PATH}/libexec|g" "${ROOT}/share/systemd/system/retrobox-mobile-firewall.service.in" \
+  >"${stage}/usr/lib/systemd/system/retrobox-mobile-firewall.service"
 # /etc/sudoers.d, both conffiles (the administrator may remove them; sudo
 # ignores a file that is not 0440): sudo's password prompt showing what is
 # typed (an asterisk per character), and no password for the retrobox group's
@@ -135,6 +139,7 @@ fi
 # the port of EmulationStation's "configure from your phone" page, in the firewall that runs (if one does);
 # a failure here never stops the install
 if [ "$1" = configure ]; then
+    systemctl enable retrobox-mobile-firewall.service >/dev/null 2>&1 || true
     /opt/retrobox/libexec/retrobox-mobile-firewall open || echo "retrobox-system-settings: the firewall was not changed" >&2
 fi
 SCRIPT
@@ -143,10 +148,12 @@ maintainer_script "${stage}" prerm <<'SCRIPT'
 #!/bin/sh
 set -e
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
+    systemctl disable retrobox-mobile-firewall.service >/dev/null 2>&1 || true
     /opt/retrobox/libexec/retrobox-mobile-firewall close || echo "retrobox-system-settings: the firewall was not changed" >&2
 fi
 SCRIPT
-control "${stage}" retrobox-system-settings "bash, systemd" \
+# a firewall: the one the machine has, else iptables (apt installs the first alternative when none is there)
+control "${stage}" retrobox-system-settings "bash, systemd, iptables | ufw | firewalld" \
   "retrobox-core, polkitd, pkexec, xkb-data, tzdata, wireplumber | pulseaudio-utils, curl, jq" \
   "Retrobox as the machine's only interface: common part" \
   "What every Retrobox console needs, whichever its session:" \
