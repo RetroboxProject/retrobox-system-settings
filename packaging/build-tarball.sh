@@ -5,8 +5,8 @@
 # component's manifest and this whole tree (bin/, libexec/, share/,
 # install.sh): retrobox-system-settings and retrobox-update are found in its
 # bin/, and its install.sh sets the labwc session up from there. What needs
-# root and a fixed place (the polkit action, sudoers.d, the Openbox
-# xsession) only comes with the packages.
+# root and a fixed place (the polkit action, sudoers.d, retrostation's
+# defaults, the Openbox xsession) only comes with the packages.
 #
 #   packaging/build-tarball.sh [VERSION] [OUTPUT_DIR]
 #

@@ -739,4 +739,13 @@ grep -q 'lookup("unit") == "lightdm.service"' "${WORK}/rule" || fail "the rule d
 expect_fail "${ROOT}/libexec/retrobox-polkit-rule" 'bad"user'
 pass "retrobox-polkit-rule prints the console's rule, with the unit only when given"
 
+# --- 15. retrostation's defaults in the sessions ----------------------------------------------------
+python3 - "${ROOT}/share/retrostation.cfg" <<'PY' || fail "share/retrostation.cfg is wrong"
+import sys
+import xml.etree.ElementTree as ET
+values = {node.get("name"): node.get("value") for node in ET.parse(sys.argv[1]).getroot()}
+sys.exit(values.get("HomeViewByDefault") != "true")
+PY
+pass "retrostation has its Home view in the sessions"
+
 echo "All smoke tests passed."

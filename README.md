@@ -37,7 +37,7 @@ With a checkout of retrobox-core and no packages, the **component tarball** of a
 (`retrobox-system-settings-<version>-all.tar.gz`, or `packaging/build-tarball.sh`) goes in its
 `components/` folder: `bin/retrobox --install-component retrobox-system-settings-*.tar.gz`.
 Retrobox then finds `retrobox-system-settings` and `retrobox-update` in it. What needs root and a fixed
-place (the polkit action, `sudoers.d`, the sessions) only comes with the packages.
+place (the polkit action, `sudoers.d`, `/etc/retrobox/retrostation.cfg`, the sessions) only comes with the packages.
 [`component.ini`](component.ini) is how retrobox-core sees this tree (what it needs and provides); the
 packages install it in `/usr/share/retrobox/components/system-settings/`.
 
@@ -180,6 +180,10 @@ Some machines need something of the labwc session before anything is drawn: the 
 
 nx-debian's mainline images set both for the Switch.
 
+## retrostation in the sessions
+
+`/etc/retrobox/retrostation.cfg` says what [retrostation](https://github.com/RetroboxProject/retrostation) is like by default when it is the machine's only interface: it is read in the two sessions alone (`RETROBOX_SESSION`), before the user's `es_settings.cfg`, which has the same format and goes before it. The file of the package turns the Home view on (`HomeViewByDefault`), which on a desktop is off until it is chosen in the developer options. It is a configuration file of the package: change it, and an upgrade keeps it so.
+
 ## Openbox session
 
 For a machine with LightDM and no labwc: install `retrobox-session-openbox`. It pulls in `retrobox-greeter` and LightDM and sets LightDM up like the labwc one ([above](#login-and-lock-screen-with-lightdm)); the greeter starts `retrobox-openbox` when `retrobox-labwc` is not installed (with another display manager, choose the session `retrobox-openbox` in it by hand). `retrobox-openbox-session` then:
@@ -268,7 +272,7 @@ bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-system-
 libexec/      display switcher, retrobox-display (main screen and mode), audio jack, mouse-hide, mouse-show, mouse-hide-x11, mouse-show-x11, mouse-cursor-x11,
               retrobox-common.sh (settings, keyboard), retrobox-openbox-autostart, retrobox-session-steps,
               retrobox-polkit-rule, retrobox-settings-helper, retrobox-volume, retrobox-mobile-firewall
-share/        labwc config templates, Openbox's rc.xml, the xsession entry, the polkit action
+share/        labwc config templates, Openbox's rc.xml, the xsession entry, the polkit action, retrostation's defaults in the sessions
 tests/        smoke-test.sh (stand-in commands, throwaway HOME), display-test.sh (wlr-randr and xrandr stand-ins)
 packaging/    build-deb.sh (the three packages), build-tarball.sh (the component tarball); .github/workflows/build.yml publishes them
 component.ini the component's manifest, for retrobox-core

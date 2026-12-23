@@ -13,7 +13,8 @@
 # /usr does so: the /usr/bin symlinks and the .desktop file and the polkit
 # action, which the session and the desktop manager look up in /usr. The
 # machine's configuration (session.d, the Openbox rc.xml) goes in
-# /etc/retrobox, and is not shipped here.
+# /etc/retrobox, and is not shipped here, but for retrostation's defaults in
+# the sessions (retrostation.cfg, a conffile).
 #
 #   packaging/build-deb.sh [VERSION] [OUTPUT_DIR]
 #
@@ -128,6 +129,9 @@ for rule in retrobox-pwfeedback retrobox-nopasswd; do
   fi
   printf '/etc/sudoers.d/%s\n' "${rule}" >>"${stage}/DEBIAN/conffiles"
 done
+# what retrostation is like by default in the sessions (the Home view), a conffile too
+install -D -m 0644 "${ROOT}/share/retrostation.cfg" "${stage}/etc/retrobox/retrostation.cfg"
+printf '/etc/retrobox/retrostation.cfg\n' >>"${stage}/DEBIAN/conffiles"
 # the group that sudoers.d/retrobox-nopasswd names; its members are the people
 # who play on this machine (nx-debian's image puts its user in it)
 maintainer_script "${stage}" postinst <<'SCRIPT'
