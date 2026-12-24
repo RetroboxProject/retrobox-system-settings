@@ -21,6 +21,7 @@ chmod 0755 "${WORK}"
 TEST_USER="rbtest$$"
 cleanup() {
   userdel -r "${TEST_USER}" >/dev/null 2>&1 || true
+  groupdel "${RETROBOX_CONSOLE_GROUP:-none}" >/dev/null 2>&1 || true
   rm -rf "${WORK}"
 }
 trap cleanup EXIT
@@ -75,7 +76,10 @@ export RETROBOX_KEYBOARD_FILE="${WORK}/keyboard"
 export RETROBOX_OS_RELEASE="${WORK}/os-release"
 export RETROBOX_ROOT="${WORK}/core"
 export RETROBOX_SYSCONFDIR="${WORK}/etc-retrobox"
-export RETROBOX_DEFAULT_UID=59999 # nobody is the user with uid 1000 here
+export RETROBOX_DEFAULT_UID=59999 # nobody is a normal account here
+# the group that needs no password, made here (the common package's postinst makes the real one)
+export RETROBOX_CONSOLE_GROUP="rbgroup$$"
+groupadd --system "${RETROBOX_CONSOLE_GROUP}"
 # LightDM's side of the display manager's mode (libexec/retrobox-lightdm-config), in throwaway folders
 export RETROBOX_LIGHTDM_DIR="${WORK}/lightdm.conf.d"
 export RETROBOX_XGREETERS_DIR="${WORK}/xgreeters"
@@ -285,5 +289,27 @@ RETROBOX_SESSIONS_DIRS="${WORK}/another-session" sh "${WORK}/postrm" remove >/de
 write_ini "labwc_user = nobody-here-$$"
 if sh "${WORK}/postinst" configure >/dev/null 2>&1; then fail "postinst accepted a wrong user"; fi
 pass "the .deb sets the session up on configure (rule and LightDM), prerm takes the rule away on remove, postrm takes LightDM's setup with the last session, and a wrong ini fails the configure"
+
+# --- 11. the console's user goes in the group that needs no password, while it has nobody ---
+join() { "${REPO}/libexec/retrobox-console-user" >"${WORK}/out" 2>&1; }
+members() { getent group "${RETROBOX_CONSOLE_GROUP}" | cut -d: -f4; }
+[[ "$(members)" == "${TEST_USER}" ]] || fail "postinst did not put the user in the group"
+gpasswd -d "${TEST_USER}" "${RETROBOX_CONSOLE_GROUP}" >/dev/null
+RETROBOX_CONSOLE_GROUP="none$$" expect_fail join
+rm -f "${MACHINE_INI}"
+join && [[ -z "$(members)" ]] || fail "somebody went in with nobody to play: $(cat "${WORK}/out")"
+RETROBOX_DEFAULT_UID="${TEST_UID}" join && [[ "$(members)" == "${TEST_USER}" ]] || fail "the user is not in the group: $(cat "${WORK}/out")"
+write_ini "labwc_user = daemon"
+join && [[ "$(members)" == "${TEST_USER}" ]] || fail "a group that has somebody was changed"
+gpasswd -d "${TEST_USER}" "${RETROBOX_CONSOLE_GROUP}" >/dev/null
+write_ini "labwc_user = root"
+expect_fail join
+write_ini "labwc_user = ${TEST_USER}"
+join && [[ "$(members)" == "${TEST_USER}" ]] || fail "labwc_user is not in the group"
+dpkg-deb -x "${WORK}/dist/retrobox-system-settings_0.0.0-test_all.deb" "${WORK}/pkg-common"
+grep -q 'isInGroup("retrobox")' "${WORK}/pkg-common/usr/share/polkit-1/rules.d/50-retrobox-console.rules" || fail "the .deb lacks the polkit rule of the group"
+dpkg-deb -f "${WORK}/dist/retrobox-system-settings_0.0.0-test_all.deb" Depends >"${WORK}/out"
+for dep in sudo polkitd pkexec curl jq; do grep -qw "${dep}" "${WORK}/out" || fail "the .deb does not depend on ${dep}"; done
+pass "the console's user goes in the retrobox group while it is empty, never root; the polkit rule of the group is in the .deb"
 
 echo "All root-mode tests passed."

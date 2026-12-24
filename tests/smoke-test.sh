@@ -736,7 +736,11 @@ pass "the session's steps: the components' (a tarball's first), the machine's an
 grep -q 'subject.user != "retrobox"' "${WORK}/rule" && grep -q 'timedate1.set-timezone' "${WORK}/rule" && grep -q 'login1.power-off' "${WORK}/rule" || fail "rule wrong: $(cat "${WORK}/rule")"
 grep -q 'lookup("unit") == "lightdm.service"' "${WORK}/rule" || fail "the rule does not let the user restart LightDM"
 [[ "$(grep -c 'lookup("unit")' "${WORK}/rule")" == 1 ]] || fail "a unit in a rule without --unit, but LightDM's"
+"${ROOT}/libexec/retrobox-polkit-rule" --group retrobox >"${WORK}/rule-group" || fail "retrobox-polkit-rule --group failed"
+grep -q '!subject.isInGroup("retrobox")' "${WORK}/rule-group" || fail "group rule wrong: $(cat "${WORK}/rule-group")"
+diff <(grep 'action' "${WORK}/rule") <(grep 'action' "${WORK}/rule-group") >&2 || fail "the group's rule grants something else"
 expect_fail "${ROOT}/libexec/retrobox-polkit-rule" 'bad"user'
+expect_fail "${ROOT}/libexec/retrobox-polkit-rule" --group 'bad"group'
 pass "retrobox-polkit-rule prints the console's rule, with the unit only when given"
 
 # --- 15. retrostation's defaults in the sessions ----------------------------------------------------

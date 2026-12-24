@@ -138,6 +138,22 @@ get_machine_setting() {
   get_retrobox_setting "$1" "$2" system
 }
 
+# Prints the user who plays on this machine, or returns 1 when there is none
+# yet: the one of the machine's retrobox.ini ([advanced] labwc_user), else the
+# normal account with the lowest uid, the one retrobox-greeter logs in.
+# (RETROBOX_DEFAULT_UID, the first uid of those accounts, is for the tests.)
+console_user() {
+  local user
+  user="$(get_machine_setting advanced labwc_user || true)"
+  if [[ -z "${user}" ]]; then
+    user="$(getent passwd | awk -F: -v first="${RETROBOX_DEFAULT_UID:-1000}" '
+      $3 >= first && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $3, $1 }' |
+      sort -n | awk 'NR == 1 { print $2 }')"
+  fi
+  [[ -n "${user}" ]] || return 1
+  printf '%s\n' "${user}"
+}
+
 # True if $1 is a valid VT number (1-12).
 is_valid_tty() {
   [[ "${1:-}" =~ ^[0-9]+$ ]] && ((10#${1} >= 1 && 10#${1} <= 12))

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# retrobox-console-user: puts the user who plays on this machine in the
+# retrobox group, whose members need no password for what a console does with
+# a controller in hand (sudoers.d/retrobox-nopasswd and polkit's
+# rules.d/50-retrobox-console.rules, both of this package). Run as root by the
+# session packages (retrobox-session-labwc, retrobox-session-openbox), from
+# their postinst: with no session of Retrobox's, nobody goes in.
+#
+# Only while the group has no members: who is in it is the administrator's
+# word from then on (nx-debian's image puts its user in by itself). Who plays
+# is console_user's answer (retrobox-common.sh). sudo sees the group from the
+# next login; polkit at once.
+set -euo pipefail
+
+readonly GROUP="${RETROBOX_CONSOLE_GROUP:-retrobox}"
+# shellcheck source=libexec/retrobox-common.sh
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh"
+
+log() { printf 'retrobox-console-user: %s\n' "$*" >&2; }
+
+((EUID == 0)) || { log "run it as root"; exit 1; }
+entry="$(getent group "${GROUP}")" || { log "there is no ${GROUP} group (package retrobox-system-settings)"; exit 1; }
+[[ -z "${entry##*:}" ]] || exit 0
+
+user="$(console_user)" || {
+  log "no user to put in the ${GROUP} group yet: usermod -aG ${GROUP} USER"
+  exit 0
+}
+if [[ "${user}" == root ]] || ! id -- "${user}" >/dev/null 2>&1; then
+  log "not a user to put in the ${GROUP} group: ${user}"
+  exit 1
+fi
+usermod -aG "${GROUP}" -- "${user}"
+log "${user} is in the ${GROUP} group now: no passwords for the system's updates and settings (from the next login)"

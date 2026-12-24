@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prints the polkit rule that lets the console's user, with no password:
+# Prints the polkit rule that lets the console's user (or the members of a
+# group), with no password:
 #   * power off and reboot from any session (EmulationStation sends
 #     systemctl poweroff and reboot; ssh too),
 #   * set the system's time zone, keyboard layout and language (retrobox-system-settings,
@@ -14,31 +15,36 @@
 #     display restart),
 #   * with --unit, start, stop and restart that systemd unit (the labwc
 #     session's service).
-# install.sh writes it for the labwc session; a system set up otherwise (a
-# display manager starting the Openbox session, like nx-debian's image) writes
-# it with this, e.g.:
-#   retrobox-polkit-rule retrobox > /etc/polkit-1/rules.d/50-retrobox-console.rules
+# The retrobox-system-settings package has it for the retrobox group, whatever
+# the session (/usr/share/polkit-1/rules.d); install.sh writes it for the user
+# who runs it, and a system set up otherwise writes it with this, e.g.:
+#   retrobox-polkit-rule neon > /etc/polkit-1/rules.d/50-retrobox-console.rules
 #
-# Usage: retrobox-polkit-rule [--unit UNIT] [--mark TEXT] USER
+# Usage: retrobox-polkit-rule [--unit UNIT] [--mark TEXT] USER | --group GROUP
 set -euo pipefail
 
-unit="" mark="by retrobox-polkit-rule"
+unit="" mark="by retrobox-polkit-rule" group=""
 while (($# > 1)); do
   case "$1" in
   --unit) unit="$2"; shift 2 ;;
   --mark) mark="$2"; shift 2 ;;
+  --group) group="$2"; shift 2; break ;;
   *) break ;;
   esac
 done
+[[ -z "${group}" ]] || set -- "${group}" "$@"
 if (($# != 1)) || [[ ! "$1" =~ ^[a-z_][a-z0-9_.-]*$ ]] || [[ -n "${unit}" && ! "${unit}" =~ ^[A-Za-z0-9@_.:-]+$ ]]; then
-  echo "usage: $(basename "$0") [--unit UNIT] [--mark TEXT] USER" >&2
+  echo "usage: $(basename "$0") [--unit UNIT] [--mark TEXT] USER | --group GROUP" >&2
   exit 2
 fi
-user="$1"
+who="$1" not_them="subject.user != \"$1\""
+if [[ -n "${group}" ]]; then
+  who="the members of the group ${group}" not_them="!subject.isInGroup(\"${group}\")"
+fi
 
 if [[ -n "${unit}" ]]; then
   cat <<RULE
-// Written ${mark}: ${user} may power off and reboot from any
+// Written ${mark}: ${who} may power off and reboot from any
 // session (EmulationStation sends systemctl poweroff and reboot), start,
 // stop and restart ${unit} (ssh included), and set the system's time
 // zone, keyboard layout and language (retrobox-system-settings, from EmulationStation)
@@ -46,7 +52,7 @@ if [[ -n "${unit}" ]]; then
 RULE
 else
   cat <<RULE
-// Written ${mark}: ${user} may power off and reboot from any
+// Written ${mark}: ${who} may power off and reboot from any
 // session (EmulationStation sends systemctl poweroff and reboot), and set
 // the system's time zone, keyboard layout and language (retrobox-system-settings,
 // from EmulationStation), and update the system (retrobox-update, from the
@@ -55,7 +61,7 @@ RULE
 fi
 cat <<RULE
 polkit.addRule(function(action, subject) {
-  if (subject.user != "${user}") {
+  if (${not_them}) {
     return polkit.Result.NOT_HANDLED;
   }
   if (action.id.indexOf("org.freedesktop.login1.power-off") == 0 ||

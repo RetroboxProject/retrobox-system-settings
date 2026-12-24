@@ -93,7 +93,8 @@ build() {
 stage="$(new_package retrobox-system-settings)"
 add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-update libexec/retrobox-polkit-rule \
   libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt libexec/retrobox-display \
-  libexec/retrobox-session-steps libexec/retrobox-lightdm-config libexec/retrobox-mobile-firewall share/releases.d
+  libexec/retrobox-session-steps libexec/retrobox-lightdm-config libexec/retrobox-console-user \
+  libexec/retrobox-mobile-firewall share/releases.d
 # the polkit action of retrobox-settings-helper (Debian's keyboard and language, with pkexec)
 mkdir -p "${stage}/usr/share/polkit-1/actions"
 sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
@@ -101,6 +102,10 @@ sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
   -e "s|@MARK@|Installed by the retrobox-system-settings package|" \
   "${ROOT}/share/polkit/org.retroboxproject.system-settings.policy.in" \
   >"${stage}/usr/share/polkit-1/actions/org.retroboxproject.system-settings.policy"
+# what polkit lets the retrobox group do with no password, in any session
+mkdir -p "${stage}/usr/share/polkit-1/rules.d"
+"${ROOT}/libexec/retrobox-polkit-rule" --mark "by the retrobox-system-settings package" --group retrobox \
+  >"${stage}/usr/share/polkit-1/rules.d/50-retrobox-console.rules"
 cp "${ROOT}/README.md" "${stage}/usr/share/doc/retrobox-system-settings/"
 # the component's manifest, for retrobox-core (bin/retrobox --components)
 mkdir -p "${stage}/usr/share/retrobox/components/system-settings"
@@ -132,8 +137,9 @@ done
 # what retrostation is like by default in the sessions (the Home view), a conffile too
 install -D -m 0644 "${ROOT}/share/retrostation.cfg" "${stage}/etc/retrobox/retrostation.cfg"
 printf '/etc/retrobox/retrostation.cfg\n' >>"${stage}/DEBIAN/conffiles"
-# the group that sudoers.d/retrobox-nopasswd names; its members are the people
-# who play on this machine (nx-debian's image puts its user in it)
+# the group that sudoers.d/retrobox-nopasswd and polkit's rule name; its members
+# are the people who play on this machine (the session packages put them in:
+# libexec/retrobox-console-user)
 maintainer_script "${stage}" postinst <<'SCRIPT'
 #!/bin/sh
 set -e
@@ -157,8 +163,10 @@ if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
 fi
 SCRIPT
 # a firewall: the one the machine has, else iptables (apt installs the first alternative when none is there)
-control "${stage}" retrobox-system-settings "bash, systemd, iptables | ufw | firewalld" \
-  "retrobox-core, polkitd, pkexec, xkb-data, tzdata, wireplumber | pulseaudio-utils, curl, jq" \
+# sudo, polkit and what retrobox-update runs are not optional: with a controller in hand there is no way around them
+control "${stage}" retrobox-system-settings \
+  "bash, systemd, sudo, polkitd, pkexec, curl, jq, iptables | ufw | firewalld" \
+  "retrobox-core, xkb-data, tzdata, wireplumber | pulseaudio-utils" \
   "Retrobox as the machine's only interface: common part" \
   "What every Retrobox console needs, whichever its session:" \
   "retrobox-system-settings, which sets the system's time zone and keyboard" \
@@ -170,7 +178,8 @@ control "${stage}" retrobox-system-settings "bash, systemd, iptables | ufw | fir
   "power off and reboot, and sudo's password prompt showing an asterisk per" \
   "character typed (/etc/sudoers.d/retrobox-pwfeedback). The retrobox group" \
   "runs retrobox-update and retrobox-apt (the installers' apt) as root without" \
-  "a password (/etc/sudoers.d/retrobox-nopasswd)."
+  "a password (/etc/sudoers.d/retrobox-nopasswd); the session packages put the" \
+  "console's user in it."
 build "${stage}" retrobox-system-settings
 
 ## retrobox-session-labwc
@@ -186,12 +195,13 @@ command_link "${stage}" retrobox-session-labwc bin/retrobox-session-labwc
 maintainer_script "${stage}" postinst <<'SCRIPT'
 #!/bin/sh
 # Sets the session up for the machine: the polkit rule and the settings helper for the user
-# from retrobox.ini under /etc/retrobox (else the user with uid 1000), and LightDM with
+# from retrobox.ini under /etc/retrobox (else the first normal account), and LightDM with
 # retrobox-greeter and no autologin. Idempotent. What cannot be set up fails here, so a
 # machine never looks configured when it is not.
 set -e
 if [ "$1" = configure ]; then
     /opt/retrobox/install.sh --machine
+    /opt/retrobox/libexec/retrobox-console-user
 fi
 exit 0
 SCRIPT
@@ -225,7 +235,7 @@ control "${stage}" retrobox-session-labwc \
   "to show retrobox-greeter, with no autologin: the greeter is the login and" \
   "the lock screen (a suspend, Win+L), and starts this session (retrobox-labwc," \
   "else retrobox-openbox). The package sets it up by itself, on install and" \
-  "upgrade, for the user with uid 1000 or the [advanced] labwc_user of" \
+  "upgrade, for the first normal account or the [advanced] labwc_user of" \
   "/etc/retrobox/retrobox.ini."
 build "${stage}" retrobox-session-labwc
 
@@ -247,6 +257,7 @@ maintainer_script "${stage}" postinst <<'SCRIPT'
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+    /opt/retrobox/libexec/retrobox-console-user || true
     /opt/retrobox/libexec/retrobox-lightdm-config install ||
         echo "retrobox-session-openbox: LightDM was not set up (see above): see /usr/share/doc/retrobox-greeter" >&2
 fi

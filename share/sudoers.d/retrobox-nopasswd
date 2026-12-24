@@ -5,7 +5,8 @@
 # which belong to root and which the user cannot edit.
 # retrobox-update may not be asked for --download-only, which writes where it is
 # told to as root (the overlay and the console never use it through sudo).
-# Remove this file, or the user from the group, to get the password prompt back.
+# The session packages put the console's user in the group while it is empty.
+# Remove this file to get the password prompt back.
 Cmnd_Alias RETROBOX_UPDATE = /usr/bin/retrobox-update, /opt/retrobox/bin/retrobox-update
 Cmnd_Alias RETROBOX_UPDATE_DOWNLOAD = /usr/bin/retrobox-update *--download-only*, /opt/retrobox/bin/retrobox-update *--download-only*
 Cmnd_Alias RETROBOX_APT = /usr/bin/retrobox-apt, /opt/retrobox/libexec/retrobox-apt

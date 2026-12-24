@@ -42,7 +42,7 @@
 # --user NAME the one of NAME. The machine is read from retrobox.ini under
 # /etc/retrobox (and its retrobox.ini.d, never from a home):
 #   [advanced]
-#   labwc_user = neon   the user who plays (else the user with uid 1000)
+#   labwc_user = neon   the user who plays (else the normal account with the lowest uid)
 #   labwc_on_quit = poweroff   when Retrobox quits normally: poweroff (else) or shell
 # LightDM starts the session (/usr/share/wayland-sessions/retrobox-labwc.desktop)
 # behind retrobox-greeter's login, with no autologin: no service is set up (one
@@ -79,17 +79,6 @@ readonly SELF
 SELF_DIR="$(dirname -- "${SELF}")"
 readonly SELF_DIR
 
-# machine_setting SECTION KEY: a value of the machine's own retrobox.ini
-# (/etc/retrobox and its retrobox.ini.d, never a home: what this installer
-# writes in a home must not outrank the word of the machine).
-machine_setting() {
-  (
-    # shellcheck source=libexec/retrobox-common.sh
-    source "${SELF_DIR}/libexec/retrobox-common.sh"
-    get_machine_setting "$1" "$2"
-  )
-}
-
 # Root mode (--machine, or --user NAME): every path below is the user's, from
 # the passwd entry, never root's nor an XDG variable's.
 ROOT_USER=""
@@ -113,15 +102,14 @@ if ((MACHINE == 1)); then
     echo "[ERR ] --machine picks the user (labwc_user in /etc/retrobox/retrobox.ini): do not give --user" >&2
     exit 1
   }
-  ROOT_USER="$(machine_setting advanced labwc_user || true)"
+  # (a subshell: the common file is sourced below, once HOME is the user's)
+  # shellcheck source=libexec/retrobox-common.sh
+  ROOT_USER="$(source "${SELF_DIR}/libexec/retrobox-common.sh"; console_user || true)"
   if [[ -z "${ROOT_USER}" ]]; then
-    ROOT_USER="$(getent passwd "${RETROBOX_DEFAULT_UID:-1000}" | cut -d: -f1 || true)"
-    if [[ -z "${ROOT_USER}" ]]; then
-      echo "[INFO] no user to set the labwc session up for (no [advanced] labwc_user in /etc/retrobox/retrobox.ini," \
-        "and no user with uid ${RETROBOX_DEFAULT_UID:-1000}): nothing done."
-      echo "[INFO] Set labwc_user and run: dpkg-reconfigure retrobox-session-labwc"
-      exit 0
-    fi
+    echo "[INFO] no user to set the labwc session up for (no [advanced] labwc_user in /etc/retrobox/retrobox.ini," \
+      "and no normal account): nothing done."
+    echo "[INFO] Set labwc_user and run: dpkg-reconfigure retrobox-session-labwc"
+    exit 0
   fi
 fi
 if [[ -n "${ROOT_USER}" ]]; then
