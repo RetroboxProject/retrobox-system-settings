@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# libexec/retrobox-lightdm-config in throwaway folders: what it writes (the greeter as the
-# login and the lock screen, no autologin), that it is idempotent, that the administrator's own
-# file is never touched, and that remove waits for the last Retrobox session. No root, no LightDM.
+# libexec/retrobox-lightdm-config in throwaway folders: what it writes (the greeter,
+# and the autologin of who plays), that it is idempotent, that the administrator's own file is
+# never touched, and that remove waits for the last Retrobox session. No root, no LightDM.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -21,16 +21,56 @@ mkdir -p "${RETROBOX_XGREETERS_DIR}" "${WORK}/xsessions" "${WORK}/wayland-sessio
 touch "${RETROBOX_XGREETERS_DIR}/retrobox-greeter.desktop"
 echo /usr/sbin/lightdm >"${RETROBOX_DEFAULT_DM_FILE}"
 
-run() { "${TOOL}" "$@" >"${WORK}/out" 2>&1; }
+export RETROBOX_SYSCONFDIR="${WORK}/etc"
+# an account that is there: the one running the test
+USER_NAME="$(id -un)"
+mkdir -p "${RETROBOX_SYSCONFDIR}/greeter.ini.d"
+GREETER_INI="${RETROBOX_SYSCONFDIR}/greeter.ini"
 
-# --- 1. the greeter is the login, and no autologin ----------------------------------------------
+run() { "${TOOL}" "$@" >"${WORK}/out" 2>&1; }
+# autologin USER SESSION: that is the autologin written (both empty: none is)
+autologin() {
+  [[ "$(sed -n 's/^autologin-user=//p' "${CONF}")" == "$1" ]] &&
+    [[ "$(sed -n 's/^autologin-session=//p' "${CONF}")" == "$2" ]]
+}
+
+# --- 1. the greeter, and no autologin while there is nothing to log in to ------------------------
 run install || fail "install failed: $(cat "${WORK}/out")"
 grep -qx 'greeter-session=retrobox-greeter' "${CONF}" || fail "no greeter-session"
 grep -qx 'pam-service=retrobox-greeter' "${CONF}" || fail "no pam-service"
-grep -qx 'autologin-user=' "${CONF}" || fail "autologin is not switched off"
-grep -q '^autologin-user=.' "${CONF}" && fail "an autologin user is set"
-grep -q '^user' "${CONF}" && fail "a user or a session was written"
-pass "install writes the greeter, its PAM service and an empty autologin-user (no user, no session)"
+grep -q autologin <(grep -v '^#' "${CONF}") && fail "an autologin with no session installed"
+pass "install writes the greeter and its PAM service, and no autologin with no session"
+
+# --- 1b. the autologin: who plays, and the greeter's order of sessions ----------------------------
+touch "${WORK}/xsessions/retrobox-openbox.desktop"
+echo "user = ${USER_NAME}" >"${GREETER_INI}"
+run install || fail "install failed: $(cat "${WORK}/out")"
+autologin "${USER_NAME}" retrobox-openbox || fail "not to openbox: $(cat "${CONF}")"
+grep -qx 'pam-autologin-service=retrobox-greeter' "${CONF}" || fail "no PAM service for the autologin"
+touch "${WORK}/wayland-sessions/retrobox-labwc.desktop"
+run install || fail "install failed"
+autologin "${USER_NAME}" retrobox-labwc || fail "labwc does not come first: $(cat "${CONF}")"
+rm "${WORK}/wayland-sessions/retrobox-labwc.desktop"
+run remove || fail "remove failed"
+autologin "${USER_NAME}" retrobox-openbox || fail "still to the session that went: $(cat "${CONF}")"
+touch "${WORK}/wayland-sessions/retrobox-labwc.desktop"
+printf '[greeter]\n# session = no\n  session = "retrobox-openbox"\n' >"${RETROBOX_SYSCONFDIR}/greeter.ini.d/70-machine.ini"
+run install || fail "install failed"
+autologin "${USER_NAME}" retrobox-openbox || fail "greeter.ini.d is not followed: $(cat "${CONF}")"
+echo 'user = nobody-of-that-name' >"${RETROBOX_SYSCONFDIR}/greeter.ini.d/80-user.ini"
+run install || fail "install failed"
+autologin "" "" || fail "an autologin for an account that is not there: $(cat "${CONF}")"
+grep -q 'no autologin: there is no account' "${WORK}/out" || fail "it does not say why: $(cat "${WORK}/out")"
+rm -r "${RETROBOX_SYSCONFDIR}/greeter.ini.d" "${GREETER_INI}"
+RETROBOX_DEFAULT_UID=59999 run install || fail "install failed with no account"
+autologin "" "" || fail "an autologin with no account: $(cat "${CONF}")"
+if (($(id -u) >= 1000 && $(id -u) < 60000)); then
+  RETROBOX_DEFAULT_UID="$(id -u)" run install || fail "install failed"
+  autologin "${USER_NAME}" retrobox-labwc || fail "not for the first account: $(cat "${CONF}")"
+fi
+rm "${WORK}/wayland-sessions/retrobox-labwc.desktop" "${WORK}/xsessions/retrobox-openbox.desktop"
+run install || fail "install failed"
+pass "the autologin is greeter.ini's, else the first account's, to labwc, else openbox, if they are there"
 
 # --- 2. idempotent ------------------------------------------------------------------------------
 touch -d '2020-01-01' "${CONF}"

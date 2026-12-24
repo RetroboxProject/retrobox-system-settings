@@ -18,7 +18,7 @@ check() { [[ "$3" == "$2" ]] && pass "$1" || fail "$1: wanted [$2], got [$3]"; }
 
 export HOME="${WORK}/home"
 mkdir -p "${HOME}"
-unset XDG_CONFIG_HOME RETROBOX_CONFIGDIR DISPLAY WAYLAND_DISPLAY
+unset XDG_CONFIG_HOME RETROBOX_CONFIGDIR DISPLAY WAYLAND_DISPLAY XDG_SESSION_PATH
 export XDG_RUNTIME_DIR="${WORK}/run"
 mkdir -p "${XDG_RUNTIME_DIR}"
 export RETROBOX_SYSCONFDIR="${WORK}/etc-retrobox"
@@ -30,6 +30,10 @@ export STUB_LOG="${WORK}/log"
 # --- stand-in commands -------------------------------------------------------------
 STUBS="${WORK}/stubs"
 mkdir -p "${STUBS}"
+cat >"${STUBS}/systemctl" <<'SH'
+#!/bin/sh
+echo "systemctl $*" >>"$STUB_LOG"
+SH
 cat >"${STUBS}/wlr-randr" <<'SH'
 #!/bin/sh
 if [ $# -gt 0 ]; then echo "wlr-randr $*" >>"$STUB_LOG"; exit 0; fi
@@ -262,6 +266,10 @@ out="$("${SETTINGS}" display outputs 2>&1)" && fail "outputs with no display" ||
 
 # --- restart ----------------------------------------------------------------------------------
 out="$("${SETTINGS}" display restart 2>&1)" && fail "restart with no session" || [[ "${out}" == Error:* ]] && pass "restart with no session: Error: line"
+
+: >"${STUB_LOG}"
+XDG_SESSION_PATH=/org/freedesktop/DisplayManager/Session0 "${SETTINGS}" display restart
+check "a session LightDM started: LightDM restarts, and logs in again" "systemctl restart lightdm.service" "$(log)"
 
 cp "$(command -v sleep)" "${WORK}/proc/openbox"
 "${WORK}/proc/openbox" 60 &

@@ -304,17 +304,15 @@ display_tool() {
 # restarting LightDM (systemctl restart lightdm, no password: the polkit rule);
 # the labwc session on a TTY has its own restart (labwc ends and the service
 # starts it again).
-# Whether LightDM started this session (logind says which service logged it in).
-started_by_lightdm() {
-  [[ -n "${XDG_SESSION_ID:-}" ]] || return 1
-  [[ "$(loginctl show-session "${XDG_SESSION_ID}" -p Service --value 2>/dev/null)" == lightdm ]]
-}
+# Whether LightDM started this session: it leaves the session's path on its bus
+# in the environment, as retrobox-power-manager checks too.
+started_by_lightdm() { [[ -n "${XDG_SESSION_PATH:-}" ]]; }
 
 display_restart() {
   local labwc_session
   if started_by_lightdm; then
     # the session starts over by restarting LightDM (the polkit rule lets the
-    # console's user do it with no password); the greeter's login follows
+    # console's user do it with no password), which logs in again by itself
     systemctl restart lightdm.service || fail "cannot restart LightDM"
   elif pgrep -u "$(id -u)" -x labwc >/dev/null 2>&1; then
     labwc_session="${SELF_DIR}/retrobox-session-labwc"

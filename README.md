@@ -2,7 +2,7 @@
 
 What turns a machine into a [Retrobox](https://github.com/RetroboxProject/retrobox-core) console, with Retrobox as its only interface, in one of two sessions, plus [the machine's settings](#system-settings-console-mode) that EmulationStation changes in console mode:
 
-- the **labwc** session (Wayland) and the **Openbox** session (X11), both for **LightDM**, as nx-debian's image does: the machine boots to [retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter)'s login (the same button three times, **no autologin**), which starts `retrobox-labwc`, else `retrobox-openbox`, and is also the machine's lock screen (a suspend, Win+L). Most of this README is about the labwc one. See [Login and lock screen](#login-and-lock-screen-with-lightdm) and [Openbox session](#openbox-session).
+- the **labwc** session (Wayland) and the **Openbox** session (X11), both for **LightDM**, which logs in by itself at the boot (`retrobox-labwc`, else `retrobox-openbox`); [retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter) is the machine's lock screen (a suspend, Win+L) and what comes after a session ends (the same button three times). Most of this README is about the labwc one. See [Login and lock screen](#login-and-lock-screen-with-lightdm) and [Openbox session](#openbox-session).
 - the **labwc session on a TTY**, for **minimal systems with no display manager** (Debian netinstall, Arch, ...), is the user's own `./install.sh --tty N` ([below](#install)); no package starts labwc by itself any more.
 
 - **Win+Shift+R** restarts the session (it re-reads the system keyboard), **Win+Shift+E** exits labwc and ends it, **Win+L** locks the screen (`loginctl lock-session`: LightDM's greeter, or with no LightDM the lock screen drawn in the session itself, `retrobox-greeter --session`).
@@ -148,13 +148,13 @@ The `retrobox-system-settings` package also makes sudo show an asterisk for each
 
 ## Login and lock screen with LightDM
 
-Both sessions depend on `lightdm` and [retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter), and their packages set LightDM up with `libexec/retrobox-lightdm-config` (as root, from their `postinst`, idempotent): `/etc/lightdm/lightdm.conf.d/60-retrobox-session.conf` says `greeter-session=retrobox-greeter`, its PAM service (no password) and an **empty `autologin-user=`**: no autologin, even if an earlier file sets one. So the machine boots to the greeter, the same button three times logs the user in, and from then on:
+Both sessions depend on `lightdm` and [retrobox-greeter](https://github.com/RetroboxProject/retrobox-greeter), and their packages set LightDM up with `libexec/retrobox-lightdm-config` (as root, from their `postinst`, idempotent): `/etc/lightdm/lightdm.conf.d/60-retrobox-session.conf` says `greeter-session=retrobox-greeter`, its PAM service (no password) and LightDM's own **autologin**, which it does only when it starts. So the machine boots straight into the session, a session that ends goes to the greeter (the same button three times logs in again), and:
 
 - **suspend** (EmulationStation's menu, the power key, `systemctl suspend`): retrobox-power-manager holds a logind delay inhibitor, puts the lock screen up (LightDM's greeter on its own VT, labwc or Openbox left alone behind it) and lets the suspend go on; the resume shows it;
 - **Win+L** (both sessions' `rc.xml`): `loginctl lock-session`, which the power manager answers the same way;
 - **idle** (`idle_lock` in `/etc/retrobox/greeter.ini`, 5 minutes) too, never while a game runs.
 
-The greeter logs in the account LightDM names, else the first normal account (the lowest uid from 1000), and starts the session `retrobox-labwc` if it is installed, else `retrobox-openbox`; with neither, it says so on screen. Nothing writes a `user =` or a `session =`. To choose by hand (several accounts, say), put it in `/etc/retrobox/greeter.ini` or in a drop-in of `/etc/retrobox/greeter.ini.d/` (read after it, in name order):
+Both the autologin and the greeter log in the first normal account (the lowest uid from 1000; the autologin, `labwc_user` of `/etc/retrobox/retrobox.ini` before it) and start the session `retrobox-labwc` if it is installed, else `retrobox-openbox`. With no account yet when the package is installed there is no autologin: the greeter is the login. To choose by hand (several accounts, say), put it in `/etc/retrobox/greeter.ini` or in a drop-in of `/etc/retrobox/greeter.ini.d/` (read after it, in name order), then run `sudo /opt/retrobox/libexec/retrobox-lightdm-config install`:
 
 ```ini
 # /etc/retrobox/greeter.ini.d/70-machine.ini
@@ -163,9 +163,9 @@ user = neon
 session = retrobox-labwc
 ```
 
-What the setup will not do: overwrite a `60-retrobox-session.conf` that it did not write (yours stays, with a warning), restart LightDM (it reads its configuration when it starts: the next boot), or leave LightDM alone when it is not the machine's display manager (it says so: `sudo dpkg-reconfigure lightdm`). `retrobox-lightdm-config remove` (the packages' `postrm`) takes the file away only when no Retrobox session is left. To log in automatically after all, put your own `70-autologin.conf` in `/etc/lightdm/lightdm.conf.d/` (a later file wins), at the price of the login screen.
+What the setup will not do: overwrite a `60-retrobox-session.conf` that it did not write (yours stays, with a warning), restart LightDM (it reads its configuration when it starts: the next boot), or leave LightDM alone when it is not the machine's display manager (it says so: `sudo dpkg-reconfigure lightdm`). `retrobox-lightdm-config remove` (the packages' `postrm`) takes the file away only when no Retrobox session is left. To boot to the greeter instead, put your own `70-no-autologin.conf` in `/etc/lightdm/lightdm.conf.d/` (a later file wins), with `[Seat:*]` and an empty `autologin-user=`.
 
-**Starting the session over** (what EmulationStation's settings that need it ask, such as a new resolution) is `systemctl restart lightdm`, which the polkit rule lets the console's user do with no password; the greeter's login follows.
+**Starting the session over** (what EmulationStation's settings that need it ask, such as a new resolution) is `systemctl restart lightdm`, which the polkit rule lets the console's user do with no password, and which logs in again by itself.
 
 The labwc session runs `retrobox-session-labwc --display-manager`: no gaming TTY to check, and labwc's config is rendered into `$XDG_RUNTIME_DIR/retrobox-session-labwc` at every start. The keyboard, the restart (Win+Shift+R), the session steps and the log (`~/.local/state/retrobox/logs/labwc-session.log`) are as described elsewhere here. When the session ends LightDM shows the greeter: keep `labwc_on_quit = poweroff` so that quitting Retrobox powers off.
 
@@ -186,7 +186,7 @@ nx-debian's mainline images set both for the Switch.
 
 ## Openbox session
 
-For a machine with LightDM and no labwc: install `retrobox-session-openbox`. It pulls in `retrobox-greeter` and LightDM and sets LightDM up like the labwc one ([above](#login-and-lock-screen-with-lightdm)); the greeter starts `retrobox-openbox` when `retrobox-labwc` is not installed (with another display manager, choose the session `retrobox-openbox` in it by hand). `retrobox-openbox-session` then:
+For a machine with LightDM and no labwc: install `retrobox-session-openbox`. It pulls in `retrobox-greeter` and LightDM and sets LightDM up like the labwc one ([above](#login-and-lock-screen-with-lightdm)); `retrobox-openbox` is the session it logs in to when `retrobox-labwc` is not installed (with another display manager, choose the session `retrobox-openbox` in it by hand). `retrobox-openbox-session` then:
 
 1. runs the [session's steps](#session-steps).
 2. starts Openbox with the first of `~/.config/retrobox/openbox/rc.xml`, `/etc/retrobox/openbox/rc.xml` and this tree's `share/openbox/rc.xml`, which takes the volume keys (`retrobox-volume`), Win+L (`loginctl lock-session`) and the power key (left to logind) so that EmulationStation never sees them, and opens every window fullscreen and without borders, as Batocera does (only normal windows: dialogs, menus and splash screens keep their size; the overlay's windows are not managed by Openbox).
@@ -240,7 +240,7 @@ retrobox-system-settings display confirm              keeps it
 retrobox-system-settings display revert               drops it and starts the session over on the kept one
 ```
 
-Like batocera, **nothing changes while the menu is open**: the choice is saved, and when the menu is left the session restarts and applies it before Retrobox starts, so EmulationStation (and every game after it) starts on the final screen and mode. The restart is the session's own: in labwc `retrobox-session-labwc --restart` (labwc ends and the session script starts it again; `[advanced] labwc_on_quit` plays no part); under LightDM (Openbox, or labwc with a display manager) `systemctl restart lightdm`, which the polkit rule lets the console's user do with no password, and the greeter's login follows (the same button three times). No root and no password.
+Like batocera, **nothing changes while the menu is open**: the choice is saved, and when the menu is left the session restarts and applies it before Retrobox starts, so EmulationStation (and every game after it) starts on the final screen and mode. The restart is the session's own: in labwc `retrobox-session-labwc --restart` (labwc ends and the session script starts it again; `[advanced] labwc_on_quit` plays no part); under LightDM (Openbox, or labwc with a display manager) `systemctl restart lightdm`, which the polkit rule lets the console's user do with no password, and which logs in again by itself. No root and no password.
 
 Like batocera too, **a new choice is only kept once it is confirmed**, since a screen can take a mode it lists and still show nothing. When the session starts on it, EmulationStation asks whether to keep it; with no answer in 30 seconds (`RETROBOX_DISPLAY_TRIAL_SECS`), the choice is dropped and the session starts over on the one kept before. A choice still waiting when the session starts again (the machine was restarted, the session died) is dropped as well, so no choice can leave the machine without a picture.
 

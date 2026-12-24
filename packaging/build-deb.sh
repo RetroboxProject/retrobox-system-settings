@@ -19,9 +19,9 @@
 #   packaging/build-deb.sh [VERSION] [OUTPUT_DIR]
 #
 # VERSION defaults to the latest tag (v1.2 -> 1.2), else 0.0.0; OUTPUT_DIR to
-# dist/. Both sessions depend on lightdm and retrobox-greeter: LightDM shows
-# the greeter as the login (no autologin) and as the lock screen (a suspend,
-# Win+L), and the greeter starts retrobox-labwc, else retrobox-openbox. Their
+# dist/. Both sessions depend on lightdm and retrobox-greeter: LightDM logs
+# in by itself at the boot (retrobox-labwc, else retrobox-openbox), and shows the
+# greeter as the lock screen (a suspend, Win+L) and after a session ends. Their
 # postinst sets LightDM up (libexec/retrobox-lightdm-config; install.sh --machine
 # for labwc, which also writes the polkit rule for the user who plays) and their
 # postrm takes that away with the last session.
@@ -196,7 +196,7 @@ maintainer_script "${stage}" postinst <<'SCRIPT'
 #!/bin/sh
 # Sets the session up for the machine: the polkit rule and the settings helper for the user
 # from retrobox.ini under /etc/retrobox (else the first normal account), and LightDM with
-# retrobox-greeter and no autologin. Idempotent. What cannot be set up fails here, so a
+# retrobox-greeter and autologin. Idempotent. What cannot be set up fails here, so a
 # machine never looks configured when it is not.
 set -e
 if [ "$1" = configure ]; then
@@ -232,9 +232,9 @@ control "${stage}" retrobox-session-labwc \
   "dbus-user-session, wlr-randr, wlrctl, xwayland, pulseaudio-utils" \
   "Retrobox as the machine's only interface: labwc session" \
   "A labwc (Wayland) session for LightDM (retrobox-labwc). LightDM is set up" \
-  "to show retrobox-greeter, with no autologin: the greeter is the login and" \
-  "the lock screen (a suspend, Win+L), and starts this session (retrobox-labwc," \
-  "else retrobox-openbox). The package sets it up by itself, on install and" \
+  "to log in to it by itself at the boot (retrobox-labwc, else" \
+  "retrobox-openbox), with retrobox-greeter as the lock screen (a suspend," \
+  "Win+L) and as the login after a session ends. The package sets it up by itself, on install and" \
   "upgrade, for the first normal account or the [advanced] labwc_user of" \
   "/etc/retrobox/retrobox.ini."
 build "${stage}" retrobox-session-labwc
@@ -250,8 +250,8 @@ command_link "${stage}" retrobox-openbox-session bin/retrobox-openbox-session
 mkdir -p "${stage}/usr/lib/systemd/user"
 sed "s|@LIBEXEC@|/${RETROBOX_PATH}/libexec|g" "${ROOT}/share/systemd/user/retrobox-picom.service.in" \
   >"${stage}/usr/lib/systemd/user/retrobox-picom.service"
-# LightDM with retrobox-greeter as its greeter and no autologin: the greeter is the login
-# (the same button three times) and the lock screen. Written only if the administrator has no
+# LightDM with autologin and retrobox-greeter as its greeter, the lock screen and the login
+# (the same button three times) after a session ends. Written only if the administrator has no
 # file of the same name, and taken away with the last Retrobox session.
 maintainer_script "${stage}" postinst <<'SCRIPT'
 #!/bin/sh
@@ -279,8 +279,8 @@ control "${stage}" retrobox-session-openbox \
   "picom, pulseaudio-utils, x11-xserver-utils" \
   "Retrobox as the machine's only interface: Openbox session" \
   "An Openbox (X11) session for LightDM (retrobox-openbox), with the picom" \
-  "compositor and Retrobox. LightDM is set up to show retrobox-greeter, with" \
-  "no autologin: the greeter is the login and the lock screen (a suspend," \
-  "Win+L), and starts this session when retrobox-labwc is not installed. A machine adds its own steps in /etc/retrobox/session.d and its" \
-  "own rc.xml."
+  "compositor and Retrobox. LightDM is set up to log in to it by itself at the" \
+  "boot when retrobox-labwc is not installed, with retrobox-greeter as the lock" \
+  "screen (a suspend, Win+L) and as the login after a session ends. A machine" \
+  "adds its own steps in /etc/retrobox/session.d and its own rc.xml."
 build "${stage}" retrobox-session-openbox

@@ -86,6 +86,10 @@ export RETROBOX_XGREETERS_DIR="${WORK}/xgreeters"
 export RETROBOX_DEFAULT_DM_FILE="${WORK}/default-display-manager"
 mkdir -p "${RETROBOX_XGREETERS_DIR}"
 touch "${RETROBOX_XGREETERS_DIR}/retrobox-greeter.desktop"
+# and the labwc session, for LightDM's autologin
+export RETROBOX_SESSIONS_DIRS="${WORK}/sessions"
+mkdir -p "${RETROBOX_SESSIONS_DIRS}"
+touch "${RETROBOX_SESSIONS_DIRS}/retrobox-labwc.desktop"
 echo /usr/sbin/lightdm >"${RETROBOX_DEFAULT_DM_FILE}"
 LIGHTDM_CONF="${RETROBOX_LIGHTDM_DIR}/60-retrobox-session.conf"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME RETROBOX_CONFIGDIR
@@ -175,10 +179,10 @@ RETROBOX_DEFAULT_UID="${TEST_UID}" XDG_DATA_HOME=/nonexistent-data XDG_CONFIG_HO
 grep -q "${TEST_USER}" "${RULE}" || fail "polkit rule does not name the user"
 [[ -x "${RETROBOX_SETTINGS_HELPER}" ]] || fail "settings helper not installed"
 grep -qx 'greeter-session=retrobox-greeter' "${LIGHTDM_CONF}" || fail "LightDM does not use the greeter"
-grep -qx 'autologin-user=' "${LIGHTDM_CONF}" || fail "autologin is not switched off"
-grep -q '^user\|^session' "${LIGHTDM_CONF}" && fail "LightDM's file names a user or a session"
+grep -qx "autologin-user=${TEST_USER}" "${LIGHTDM_CONF}" || fail "no autologin for the user"
+grep -qx 'autologin-session=retrobox-labwc' "${LIGHTDM_CONF}" || fail "no autologin to the labwc session"
 home_untouched "defaults"
-pass "no configuration: the user with uid 1000; no service, the polkit rule, and LightDM with the greeter and no autologin (the home is as it was)"
+pass "no configuration: the user with uid 1000; no service, the polkit rule, and LightDM with the greeter and his autologin (the home is as it was)"
 
 # the machine names the user now: from here on it is not the uid that picks him
 write_ini "labwc_user = ${TEST_USER}"

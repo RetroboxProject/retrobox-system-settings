@@ -45,8 +45,8 @@
 #   labwc_user = neon   the user who plays (else the normal account with the lowest uid)
 #   labwc_on_quit = poweroff   when Retrobox quits normally: poweroff (else) or shell
 # LightDM starts the session (/usr/share/wayland-sessions/retrobox-labwc.desktop)
-# behind retrobox-greeter's login, with no autologin: no service is set up (one
-# an earlier version set up is taken away).
+# by itself at the boot, with retrobox-greeter as the lock screen: no service is
+# set up (one an earlier version set up is taken away).
 # The polkit rule, the settings helper and LightDM's setup are written as
 # root, and that is all: nothing is generated in the home of NAME. The session
 # runs this tree where it is (/opt/retrobox for the package) and renders
@@ -986,11 +986,11 @@ remove_old_system_files_root() {
 
 # The service, found by its fixed path and its mark: taken away when the
 # session is a display manager's.
-# retrobox-greeter as LightDM's login and lock screen, with no autologin
+# LightDM's autologin, and retrobox-greeter as its greeter and lock screen
 # (libexec/retrobox-lightdm-config; the package's postrm takes it away with the
 # last Retrobox session).
 install_lightdm_config() {
-  info "Setting LightDM up: retrobox-greeter as the login and the lock screen, no autologin..."
+  info "Setting LightDM up: autologin at the boot, and retrobox-greeter as the lock screen..."
   "${SELF_DIR}/libexec/retrobox-lightdm-config" install ||
     warn "LightDM was not set up (see above): the session starts only if you log in to it by hand."
 }
@@ -1009,7 +1009,7 @@ remove_service_root() {
 }
 
 # As root (the package's setup): LightDM starts the session (retrobox-labwc.desktop)
-# behind retrobox-greeter's login, so there is no service; the polkit rule and
+# by itself, so there is no service; the polkit rule and
 # the settings helper are for the user who plays.
 do_install_root() {
   [[ -z "${TTY_ARG}" ]] || die "--tty is for the user's own install: as root, LightDM starts the session"
@@ -1027,8 +1027,8 @@ do_install_root() {
     install_settings_helper
   fi
   install_lightdm_config
-  ok "Installed. LightDM starts the session of ${USER_NAME}: \"Retrobox (labwc)\" (retrobox-labwc), after the login of retrobox-greeter (no autologin)."
-  info "Locking the screen (a suspend, Win+L) goes back to that greeter."
+  ok "Installed. LightDM starts the session at the boot: \"Retrobox (labwc)\" (retrobox-labwc)."
+  info "Locking the screen (a suspend, Win+L) goes to retrobox-greeter, and so does ending the session."
 }
 
 # The system part only, found by its fixed paths and its mark (never from a

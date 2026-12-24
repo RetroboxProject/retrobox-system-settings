@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# retrobox-lightdm-config: makes LightDM the login and the lock screen of a
-# Retrobox console, with retrobox-greeter (https://github.com/RetroboxProject/retrobox-greeter)
-# as its greeter. Run as root by the session packages (retrobox-session-labwc,
+# retrobox-lightdm-config: makes LightDM boot a Retrobox console straight into
+# its session, with retrobox-greeter (https://github.com/RetroboxProject/retrobox-greeter)
+# as its greeter and lock screen. Run as root by the session packages (retrobox-session-labwc,
 # retrobox-session-openbox), from their postinst and postrm.
 #
 #   retrobox-lightdm-config install
@@ -9,18 +9,20 @@
 #   retrobox-lightdm-config status
 #
 # install writes /etc/lightdm/lightdm.conf.d/60-retrobox-session.conf:
-# greeter-session=retrobox-greeter, its PAM service (no password) and an empty
-# autologin-user, which switches autologin off even if an earlier file sets
-# one. So the greeter is the login (the same button three times) and, with
-# LightDM's lock-screen hint, what a suspend and Win+L lock to. Which session it
-# starts, and for whom, is the greeter's business (retrobox-labwc, else
-# retrobox-openbox; the first normal account): to choose by hand, see
-# /etc/retrobox/greeter.ini (user =, session =).
+# greeter-session=retrobox-greeter, its PAM service (no password) and LightDM's
+# autologin, which it does only when it starts (the boot, or a restart of
+# LightDM). The greeter is what comes after a session ends (the same button
+# three times) and, with LightDM's lock-screen hint, what a suspend and Win+L
+# lock to. Who logs in, and to which session, is what the greeter does too:
+# user = and session = of /etc/retrobox/greeter.ini (and its greeter.ini.d), else
+# console_user (retrobox-common.sh) and retrobox-labwc, else retrobox-openbox.
+# While there is no account or no session yet, no autologin is written: the
+# greeter is the login. After changing any of it, run install again.
 #
 # Idempotent: a file that already says the same is not rewritten. A file of the
 # same name that is not ours (the administrator's) is never touched. remove
-# takes ours away only when no Retrobox session is installed any more (both
-# packages call it). LightDM reads its configuration when it starts, so a
+# takes ours away when no Retrobox session is installed any more (both packages
+# call it), else writes it again for the one that is left. LightDM reads its configuration when it starts, so a
 # running one changes at its next start; nothing is restarted here.
 #
 # It does nothing, and says so, when retrobox-greeter is not installed
@@ -29,8 +31,12 @@
 #
 # For the tests: RETROBOX_LIGHTDM_DIR (default /etc/lightdm/lightdm.conf.d),
 # RETROBOX_DEFAULT_DM_FILE, RETROBOX_XGREETERS_DIR, RETROBOX_SESSIONS_DIRS
-# (colon-separated, default /usr/share/xsessions:/usr/share/wayland-sessions).
+# (colon-separated, default /usr/share/xsessions:/usr/share/wayland-sessions),
+# RETROBOX_SYSCONFDIR and RETROBOX_DEFAULT_UID (retrobox-common.sh).
 set -euo pipefail
+
+# shellcheck source=libexec/retrobox-common.sh
+source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh"
 
 readonly ME="retrobox-lightdm-config"
 readonly MARK="Written by ${ME}"
@@ -39,6 +45,9 @@ readonly LIGHTDM_FILE="${LIGHTDM_DIR}/60-retrobox-session.conf"
 readonly DEFAULT_DM_FILE="${RETROBOX_DEFAULT_DM_FILE:-/etc/X11/default-display-manager}"
 readonly GREETER_DESKTOP="${RETROBOX_XGREETERS_DIR:-/usr/share/xgreeters}/retrobox-greeter.desktop"
 readonly SESSIONS_DIRS="${RETROBOX_SESSIONS_DIRS:-/usr/share/xsessions:/usr/share/wayland-sessions}"
+readonly GREETER_INI="${RETROBOX_SYSCONFDIR:-/etc/retrobox}/greeter.ini"
+# The sessions the greeter tries, in its order
+readonly -a SESSIONS=(retrobox-labwc retrobox-openbox)
 
 die() {
   printf '%s: %s\n' "${ME}" "$*" >&2
@@ -49,6 +58,57 @@ warn() { printf '%s: warning: %s\n' "${ME}" "$*" >&2; }
 
 # is_ours FILE: whether this script wrote FILE
 is_ours() { grep -qs "^# ${MARK}" "$1"; }
+
+# greeter_setting KEY: its value in greeter.ini and its drop-ins, read as the
+# greeter does (flat lines, the last one wins); nothing when it is not set
+greeter_setting() {
+  local file
+  local -a files=()
+  for file in "${GREETER_INI}" "${GREETER_INI}.d"/*.ini; do
+    [[ -r "${file}" ]] && files+=("${file}")
+  done
+  ((${#files[@]} > 0)) || return 0
+  awk -v key="$1" '
+    /^[[:space:]]*[#;[]/ || !index($0, "=") { next }
+    {
+      name = substr($0, 1, index($0, "=") - 1)
+      text = substr($0, index($0, "=") + 1)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
+      gsub(/^[[:space:]"]+|[[:space:]"]+$/, "", text)
+      if (name == key) value = text
+    }
+    END { print value }' "${files[@]}"
+}
+
+# session_installed NAME: whether a session of that name is installed
+session_installed() {
+  local dir
+  local -a dirs
+  IFS=: read -r -a dirs <<<"${SESSIONS_DIRS}"
+  for dir in "${dirs[@]}"; do
+    [[ -e "${dir}/$1.desktop" ]] && return 0
+  done
+  return 1
+}
+
+# autologin: the lines of LightDM's autologin, or nothing while there is no
+# account or no session for it
+autologin() {
+  local user session name
+  user="$(greeter_setting user)"
+  [[ -n "${user}" ]] || user="$(console_user)" || return 0
+  session="$(greeter_setting session)"
+  for name in "${SESSIONS[@]}"; do
+    [[ -z "${session}" ]] && session_installed "${name}" && session="${name}"
+  done
+  [[ -n "${session}" ]] || return 0
+  if ! id -- "${user}" >/dev/null 2>&1 || ! session_installed "${session}"; then
+    warn "no autologin: there is no account ${user} or no session ${session} (${GREETER_INI})"
+    return 0
+  fi
+  printf '%s\n' "pam-autologin-service=retrobox-greeter" "autologin-user=${user}" \
+    "autologin-user-timeout=0" "autologin-session=${session}"
+}
 
 do_install() {
   local tmp dm
@@ -62,15 +122,15 @@ do_install() {
   tmp="$(mktemp -- "${LIGHTDM_FILE}.XXXXXX")"
   cat >"${tmp}" <<EOF2
 # ${MARK}. A later file of lightdm.conf.d wins over it.
-# retrobox-greeter is the login and the lock screen, and there is no autologin (an empty
-# autologin-user switches it off even if an earlier file sets one). It starts retrobox-labwc,
-# else retrobox-openbox, for the first normal account: /etc/retrobox/greeter.ini (user =,
-# session =) to choose another. Remove the Retrobox session packages, or this file, to go back.
+# LightDM logs in by itself when it starts; retrobox-greeter is the lock screen, and what comes
+# after a session ends. To choose another account or session: user = and session = in
+# /etc/retrobox/greeter.ini, then retrobox-lightdm-config install. To boot to the greeter: an
+# empty autologin-user= in a later file. Remove the Retrobox session packages to go back.
 [Seat:*]
 greeter-session=retrobox-greeter
 pam-service=retrobox-greeter
-autologin-user=
 EOF2
+  autologin >>"${tmp}"
   if cmp -s -- "${tmp}" "${LIGHTDM_FILE}" 2>/dev/null; then
     rm -f -- "${tmp}"
   else
@@ -102,6 +162,8 @@ do_remove() {
   [[ -e "${LIGHTDM_FILE}" ]] && is_ours "${LIGHTDM_FILE}" || return 0
   if some_session; then
     info "a Retrobox session is still installed: ${LIGHTDM_FILE} stays"
+    # the autologin may have been to the one that went
+    [[ ! -e "${GREETER_DESKTOP}" ]] || do_install
     return 0
   fi
   rm -f -- "${LIGHTDM_FILE}"
