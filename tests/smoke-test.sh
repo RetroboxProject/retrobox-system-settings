@@ -128,7 +128,7 @@ python3 -c 'import sys, xml.dom.minidom as m; m.parse(sys.argv[1])' "${HOME}/.co
 RULE="${RETROBOX_POLKIT_DIR}/50-retrobox-console.rules"
 grep -q "subject.user != \"$(id -un)\"" "${RULE}" && grep -q 'login1.reboot' "${RULE}" && grep -q 'login1.power-off' "${RULE}" || fail "polkit rule wrong"
 grep -q 'manage-units' "${RULE}" && grep -q 'action.lookup("unit") == "retrobox-session-labwc.service"' "${RULE}" || fail "polkit rule does not cover the service"
-grep -q 'timedate1.set-timezone' "${RULE}" && grep -q 'locale1.set-keyboard' "${RULE}" && grep -q 'locale1.set-locale' "${RULE}" \
+grep -q 'timedate1.set-timezone' "${RULE}" && grep -q 'timedate1.set-time"' "${RULE}" && grep -q 'timedate1.set-ntp' "${RULE}" && grep -q 'locale1.set-keyboard' "${RULE}" && grep -q 'locale1.set-locale' "${RULE}" \
   || fail "polkit rule does not cover the time zone, keyboard and language"
 grep -q '"org.retroboxproject.system-settings.set"' "${RULE}" || fail "polkit rule does not cover the settings helper"
 cmp -s "${ROOT}/libexec/retrobox-settings-helper" "${RETROBOX_SETTINGS_HELPER}" || fail "settings helper not installed"
@@ -499,6 +499,7 @@ for tool in timedatectl localectl; do
 #!/bin/sh
 echo "${0##*/} $*" >>"${SYS_LOG}"
 case "$*" in
+  show) printf 'Timezone=Europe/Madrid\nCanNTP=%s\nNTP=%s\n' "${CAN_NTP:-yes}" "${NTP:-yes}"; exit 0 ;;
   show*) echo "Europe/Madrid"; exit 0 ;;
   status) exit 0 ;;
   list-locales) printf 'C.UTF-8\nen_US.UTF-8\nes_ES.utf8\nde_DE\nca_ES.UTF-8@valencia\n'; exit 0 ;;
@@ -528,6 +529,11 @@ export SYS_LOG="${SYS}/log"
 settings timezone set Europe/Madrid || fail "timezone set"
 grep -qx 'timedatectl --no-ask-password set-timezone Europe/Madrid' "${SYS}/log" || fail "timedatectl not called: $(cat "${SYS}/log")"
 [[ "$(settings timezone set Europe/Nowhere)" == "Error: unknown time zone 'Europe/Nowhere'" ]] || fail "unknown zone accepted"
+[[ "$(settings clock get)" == "auto" && "$(NTP=no settings clock get)" == "manual" && "$(CAN_NTP=no settings clock get)" == "fixed" ]] || fail "clock get"
+settings clock auto off && settings clock set 2026-02-28 09:05 || fail "clock set"
+grep -qx 'timedatectl --no-ask-password set-ntp false' "${SYS}/log" && grep -qx 'timedatectl --no-ask-password set-time 2026-02-28 09:05:00' "${SYS}/log" || fail "the clock is not set: $(cat "${SYS}/log")"
+settings clock set "" 23:59 && grep -qx "timedatectl --no-ask-password set-time $(date +%F) 23:59:00" "${SYS}/log" || fail "the date is not kept: $(cat "${SYS}/log")"
+[[ "$(settings clock set 2026-02-31 09:05)" == "Error: wrong date or time '2026-02-31 09:05'" ]] || fail "wrong date accepted"
 [[ "$(settings keyboard list-layouts)" == $'us English (US)\nes Spanish' ]] || fail "layouts: $(settings keyboard list-layouts)"
 [[ "$(settings keyboard list-variants es)" == "winkeys Spanish (Windows)" ]] || fail "variants of es"
 [[ "$(settings keyboard get)" == "es none" ]] || fail "keyboard get: $(settings keyboard get)"
