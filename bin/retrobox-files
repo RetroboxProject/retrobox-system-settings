@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# retrobox-files: the file manager (Thunar) in a Retrobox session. EmulationStation
+# opens it with F1, and says so in its help when `--check` finds it.
+#
+#   retrobox-files [FOLDER]   open it, with the mouse pointer (which the session
+#                             hides) on the screen until it is closed
+#   retrobox-files --check    whether there is one to open (exit status)
+set -euo pipefail
+
+command -v thunar >/dev/null 2>&1 || { echo "retrobox-files: thunar is not installed" >&2; exit 1; }
+[[ "${1:-}" != "--check" ]] || exit 0
+
+LIBEXEC="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../libexec" && pwd -P)"
+readonly LIBEXEC
+
+# pointer show|hide: a failure is reported by the script itself, and is not worth more
+pointer() {
+  local script="mouse-$1"
+  [[ "${RETROBOX_SESSION:-}" != "openbox" ]] || script+="-x11"
+  "${LIBEXEC}/${script}" || true
+}
+
+pointer show
+trap 'pointer hide' EXIT
+thunar "$@"

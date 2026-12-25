@@ -4,7 +4,7 @@
      ask to configure a keyboard when it saw them) and does what they say:
      the volume through retrobox-volume (Retrobox's overlay when it is there),
      the power key is left to logind (it only must not reach EmulationStation),
-     Win+L locks the session (loginctl lock-session).
+     Win+L locks the session (loginctl lock-session) and Win+T opens a terminal.
      Every window an app opens is fullscreen and without borders, as in
      Batocera: a console has no desktop to show around it. Only the "normal"
      windows: dialogs, menus and splash screens keep their size, and
@@ -26,6 +26,10 @@
          LightDM's greeter (the one that asks to log in), else the session's own lock screen -->
     <keybind key="W-l">
       <action name="Execute"><command>loginctl lock-session</command></action>
+    </keybind>
+    <!-- A terminal -->
+    <keybind key="W-t">
+      <action name="Execute"><command>@TERMINAL@</command></action>
     </keybind>
   </keyboard>
   <applications>

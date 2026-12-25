@@ -649,6 +649,7 @@ binds = {k.getAttribute("key"): [c.firstChild.data for c in k.getElementsByTagNa
 sys.exit(0 if binds.get("W-l") == ["loginctl lock-session"] else 1)
 PY
 grep -qx 'picom -b --config /dev/null --backend glx --vsync' "${OB_LOG}" && grep -qx 'retrobox --console' "${OB_LOG}" || fail "autostart: $(cat "${OB_LOG}")"
+grep -Eq '<command>(alacritty|xterm -fa Monospace -fs 14)</command>' "${OB}/run/retrobox-openbox-rc.xml" || fail "no terminal in Openbox's rc.xml"
 grep -qx 'mouse-cursor hide' "${OB_LOG}" || fail "the mouse cursor is not hidden at session start: $(cat "${OB_LOG}")"
 : >"${OB_LOG}"
 PATH="${OB}/bin:${PATH}" "${ROOT}/libexec/mouse-hide-x11" || fail "mouse-hide-x11 failed"
@@ -656,6 +657,12 @@ grep -qx 'mouse-cursor hide' "${OB_LOG}" || fail "mouse-hide-x11 does not hide t
 : >"${OB_LOG}"
 PATH="${OB}/bin:${PATH}" "${ROOT}/libexec/mouse-show-x11" || fail "mouse-show-x11 failed"
 grep -qx 'mouse-cursor show' "${OB_LOG}" || fail "mouse-show-x11 does not show the cursor: $(cat "${OB_LOG}")"
+: >"${OB_LOG}"
+printf '#!/bin/sh\necho "thunar $*" >>"${OB_LOG}"\n' >"${OB}/bin/thunar"
+chmod +x "${OB}/bin/thunar"
+PATH="${OB}/bin:${PATH}" "${ROOT}/bin/retrobox-files" --check || fail "retrobox-files does not find Thunar"
+PATH="${OB}/bin:${PATH}" RETROBOX_SESSION=openbox "${ROOT}/bin/retrobox-files" /data || fail "retrobox-files failed"
+[[ "$(cat "${OB_LOG}")" == $'mouse-cursor show\nthunar /data\nmouse-cursor hide' ]] || fail "retrobox-files: $(cat "${OB_LOG}")"
 grep -q '20-fails failed (status 3), going on' "${HOME}/.local/state/retrobox/logs/openbox-session.log" || fail "a failing hook is not reported"
 printf '<openbox_config/>\n' >"${OB}/etc/openbox/rc.xml"
 printf '[openbox]\nunredirect = yes\n' >"${OB}/etc/retrobox.ini"

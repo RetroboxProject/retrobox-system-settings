@@ -91,7 +91,7 @@ build() {
 
 ## retrobox-system-settings
 stage="$(new_package retrobox-system-settings)"
-add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-update libexec/retrobox-polkit-rule \
+add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-files bin/retrobox-update libexec/retrobox-polkit-rule \
   libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt libexec/retrobox-display \
   libexec/retrobox-session-steps libexec/retrobox-lightdm-config libexec/retrobox-console-user \
   libexec/retrobox-mobile-firewall share/releases.d
@@ -113,6 +113,7 @@ sed "s/@VERSION@/${VERSION}/" "${ROOT}/component.ini" \
   >"${stage}/usr/share/retrobox/components/system-settings/component.ini"
 command_link "${stage}" retrobox-system-settings bin/retrobox-system-settings
 command_link "${stage}" retrobox-xdp-dns bin/retrobox-xdp-dns
+command_link "${stage}" retrobox-files bin/retrobox-files
 command_link "${stage}" retrobox-polkit-rule libexec/retrobox-polkit-rule
 command_link "${stage}" retrobox-update bin/retrobox-update
 command_link "${stage}" retrobox-apt libexec/retrobox-apt
@@ -165,14 +166,15 @@ SCRIPT
 # a firewall: the one the machine has, else iptables (apt installs the first alternative when none is there)
 # sudo, polkit and what retrobox-update runs are not optional: with a controller in hand there is no way around them
 control "${stage}" retrobox-system-settings \
-  "bash, systemd, sudo, polkitd, pkexec, curl, jq, iptables | ufw | firewalld" \
+  "bash, systemd, sudo, polkitd, pkexec, curl, jq, thunar, iptables | ufw | firewalld" \
   "retrobox-core, xkb-data, tzdata, wireplumber | pulseaudio-utils" \
   "Retrobox as the machine's only interface: common part" \
   "What every Retrobox console needs, whichever its session:" \
   "retrobox-system-settings, which sets the system's time zone and keyboard" \
   "layout and the main screen's resolution from EmulationStation's console" \
   "mode, retrobox-xdp-dns, XDP's DNS" \
-  "over TLS on and off (its network settings' toggle), retrobox-update, the" \
+  "over TLS on and off (its network settings' toggle), retrobox-files, the" \
+  "file manager (Thunar) that EmulationStation opens, retrobox-update, the" \
   "system's update with Retrobox's packages (the overlay's System page)," \
   "retrobox-polkit-rule, the polkit rule that lets the console's user do that," \
   "power off and reboot, and sudo's password prompt showing an asterisk per" \
@@ -275,7 +277,7 @@ esac
 exit 0
 SCRIPT
 control "${stage}" retrobox-session-openbox \
-  "retrobox-system-settings (= ${VERSION}), lightdm, retrobox-greeter, openbox, python3, libxfixes3" \
+  "retrobox-system-settings (= ${VERSION}), lightdm, retrobox-greeter, openbox, xterm | alacritty, python3, libxfixes3" \
   "picom, pulseaudio-utils, x11-xserver-utils" \
   "Retrobox as the machine's only interface: Openbox session" \
   "An Openbox (X11) session for LightDM (retrobox-openbox), with the picom" \

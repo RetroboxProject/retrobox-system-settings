@@ -7,6 +7,7 @@ What turns a machine into a [Retrobox](https://github.com/RetroboxProject/retrob
 
 - **Win+Shift+R** restarts the session (it re-reads the system keyboard), **Win+Shift+E** exits labwc and ends it, **Win+L** locks the screen (`loginctl lock-session`: LightDM's greeter, or with no LightDM the lock screen drawn in the session itself, `retrobox-greeter --session`).
 - The mouse pointer is parked in the bottom-right corner when the session starts (see [Mouse pointer](#mouse-pointer)). The volume keys (5% a press, capped at 100%, no distorted boost; through `retrobox-overlay --volume` when the overlay is installed, which can show the volume, else `wpctl` or `pactl`), **Print** (Retrobox screenshot), **Alt+Tab**, **Alt+F4** and **Win+T** (terminal) work as usual.
+- **F1** in EmulationStation opens the file manager, Thunar, in Retrobox's data folder, with the mouse pointer on the screen until it is closed (`bin/retrobox-files`; F1 is not taken from the games: RetroArch opens its menu with it). Its button help shows this shortcut and Win+T in the sessions. The Openbox session has Win+T too (`alacritty`, else `xterm`).
 
 Retrobox ending closes labwc; unless the machine is set to power off, LightDM shows the greeter again.
 
@@ -21,7 +22,7 @@ Installed by you, with your package manager (`./install.sh --check --tty N` tell
 | a terminal | `foot` (or `alacritty`) | `foot` |
 | dbus-run-session | `dbus-bin` | `dbus` |
 | user bus (recommended) | `dbus-user-session` | `dbus` |
-| recommended | `wlr-randr wireplumber xwayland wlrctl pulseaudio-utils` | `wlr-randr wireplumber xorg-xwayland wlrctl libpulse` |
+| recommended | `wlr-randr wireplumber xwayland wlrctl pulseaudio-utils thunar` | `wlr-randr wireplumber xorg-xwayland wlrctl libpulse thunar` |
 
 plus `retrobox-core`, systemd and PAM (`libpam-systemd` on Debian). For any TTY but 1, `chvt` (package `kbd`) is needed too.
 
@@ -268,7 +269,7 @@ The session log is `~/.local/state/retrobox/logs/labwc-session.log`; the service
 
 ```
 install.sh    the installer: --check, install, --uninstall
-bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-system-settings, retrobox-xdp-dns
+bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-system-settings, retrobox-xdp-dns, retrobox-files
 libexec/      display switcher, retrobox-display (main screen and mode), audio jack, mouse-hide, mouse-show, mouse-hide-x11, mouse-show-x11, mouse-cursor-x11,
               retrobox-common.sh (settings, keyboard), retrobox-openbox-autostart, retrobox-session-steps,
               retrobox-polkit-rule, retrobox-console-user, retrobox-settings-helper, retrobox-volume, retrobox-mobile-firewall

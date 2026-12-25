@@ -13,7 +13,7 @@
 #   ~/.config/retrobox/openbox/rc.xml        the user's
 #   /etc/retrobox/openbox/rc.xml             the machine's
 #   share/openbox/rc.xml                      this tree's (volume and power keys),
-#                                             with @LIBEXEC@ filled in
+#                                             with @LIBEXEC@ and @TERMINAL@ filled in
 # Then Openbox runs libexec/retrobox-openbox-autostart (the compositor, and
 # Retrobox).
 set -euo pipefail
@@ -37,9 +37,11 @@ fi
 rc="${USER_DIR}/openbox/rc.xml"
 [[ -f "${rc}" ]] || rc="${SYSCONF}/openbox/rc.xml"
 if [[ ! -f "${rc}" ]]; then
-  # this tree's, with its own path filled in (@LIBEXEC@)
+  # this tree's, with its own path (@LIBEXEC@) and the terminal (@TERMINAL@) filled in
+  terminal="alacritty"
+  command -v alacritty >/dev/null 2>&1 || terminal="xterm -fa Monospace -fs 14"
   rc="${XDG_RUNTIME_DIR:-/tmp}/retrobox-openbox-rc.xml"
-  sed "s|@LIBEXEC@|${SELF_DIR}/libexec|g" "${SELF_DIR}/share/openbox/rc.xml" >"${rc}"
+  sed -e "s|@LIBEXEC@|${SELF_DIR}/libexec|g" -e "s|@TERMINAL@|${terminal}|g" "${SELF_DIR}/share/openbox/rc.xml" >"${rc}"
 fi
 echo "rc.xml: ${rc}"
 exec openbox --config-file "${rc}" --startup "${SELF_DIR}/libexec/retrobox-openbox-autostart"
