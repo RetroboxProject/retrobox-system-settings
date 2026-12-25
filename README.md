@@ -118,7 +118,7 @@ They are the system's own settings, set with systemd's `timedatectl` and `locale
 
 ### Configure from your phone (firewall)
 
-EmulationStation (retrostation) has *General settings > Configure from your phone*: a QR code that opens, in a phone on the same network, a small page (`https://<the machine's address>:28087/index.html`) to set what is hard to type with a controller (RetroAchievements' login, the scrapers' keys). Retrostation serves that page **only while the QR screen is open**, so with nothing listening the port is closed whatever the firewall says. This package's part is to keep the firewall out of the phone's way, `libexec/retrobox-mobile-firewall` (linked as `retrobox-mobile-firewall`, run as root):
+EmulationStation (retrostation) has *System settings > Configure from your phone*: a QR code that opens, in a phone on the same network, a small page (`https://<the machine's address>:28087/index.html`) to set what is hard to type with a controller (RetroAchievements' login, the scrapers' keys). Retrostation serves that page **only while the QR screen is open**, so with nothing listening the port is closed whatever the firewall says. This package's part is to keep the firewall out of the phone's way, `libexec/retrobox-mobile-firewall` (linked as `retrobox-mobile-firewall`, run as root):
 
 ```
 retrobox-mobile-firewall open | close | status | restore
