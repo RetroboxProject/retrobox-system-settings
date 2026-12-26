@@ -41,15 +41,15 @@
 # says how: wlr-randr in the labwc session, xrandr in the Openbox one): outputs
 # lists the connected ones ("<name> <description>"), modes the output's
 # ("<WxH@Hz> <description>"; no OUTPUT or auto: the one in use), get prints the
-# choice ("<output> <mode>", auto for either) and set saves a new one (output
-# and mode may be auto). Nothing changes on screen until the session starts
-# again: restart does it, as batocera does when the menu closes (labwc:
-# retrobox-session-labwc --restart; LightDM's sessions: systemctl restart lightdm; Openbox: it ends, and the display manager
-# logs the console's user in again). A new choice is only on trial then:
-# pending says (exit status 0, and prints it) that the one on screen waits for
-# an answer, confirm keeps it and revert drops it and starts the session over
-# on the kept one; with no answer in 30 seconds, or after a restart of the
+# choice ("<output> <mode>", auto for either) and set puts a new one on screen
+# (output and mode may be auto), on trial: pending says (exit status 0, and
+# prints it) that it waits for an answer, confirm keeps it and revert goes back
+# to the kept one; with no answer in 30 seconds, or after a restart of the
 # machine, it is dropped all the same (libexec/retrobox-display says how).
+# restart starts the session over, for what is only read when it starts, as the
+# language (labwc: retrobox-session-labwc --restart; LightDM's sessions:
+# systemctl restart lightdm; Openbox: it ends, and the display manager logs the
+# console's user in again).
 # available says (exit status 0) whether this session can read and set its
 # outputs. No root is involved.
 #
@@ -340,8 +340,7 @@ display_tool() {
   "${DISPLAY_TOOL}" "$@"
 }
 
-# Starts the console's session over so that it applies the saved screen and
-# mode before Retrobox starts. A session that LightDM started starts over by
+# Starts the console's session over. A session that LightDM started starts over by
 # restarting LightDM (systemctl restart lightdm, no password: the polkit rule);
 # the labwc session on a TTY has its own restart (labwc ends and the service
 # starts it again).
@@ -396,7 +395,7 @@ case "${1:-} ${2:-}" in
 "display restart") [[ $# -eq 2 ]] || usage 2; display_restart ;;
 "display pending") [[ $# -eq 2 ]] || usage 2; display_tool pending ;;
 "display confirm") [[ $# -eq 2 ]] || usage 2; display_tool confirm ;;
-"display revert") [[ $# -eq 2 ]] || usage 2; display_tool revert; display_restart ;;
+"display revert") [[ $# -eq 2 ]] || usage 2; display_tool revert ;;
 "-h "* | "--help "*) usage 0 ;;
 *) usage 2 >&2 ;;
 esac

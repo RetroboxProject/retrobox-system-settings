@@ -17,7 +17,7 @@ pass() { echo "ok - $*"; }
 check() { [[ "$3" == "$2" ]] && pass "$1" || fail "$1: wanted [$2], got [$3]"; }
 
 export HOME="${WORK}/home"
-mkdir -p "${HOME}"
+mkdir -p "${HOME}/.config/retrobox"
 unset XDG_CONFIG_HOME RETROBOX_CONFIGDIR DISPLAY WAYLAND_DISPLAY XDG_SESSION_PATH
 export XDG_RUNTIME_DIR="${WORK}/run"
 mkdir -p "${XDG_RUNTIME_DIR}"
@@ -50,8 +50,11 @@ HDMI-A-1 "Samsung Electric Company SAMSUNG (HDMI-A-1)"
     1920x1080 px, 60.000000 Hz (preferred, current)
     1920x1080 px, 59.940002 Hz
     1280x720 px, 60.000000 Hz
+  Position: 0,0
 OUT
 SH
+# shellcheck disable=SC2016  # expanded by the stand-in, not here
+printf '#!/bin/sh\necho "wlrctl $*" >>"$STUB_LOG"\n' >"${STUBS}/wlrctl"
 cat >"${STUBS}/xrandr" <<'SH'
 #!/bin/sh
 if [ "$1" != "--query" ]; then echo "xrandr $*" >>"$STUB_LOG"; exit 0; fi
@@ -99,15 +102,6 @@ check "apply with nothing saved says so (3) and touches nothing" "3:" "${rc}:$(l
 # keep OUTPUT MODE: a choice already kept (display.conf), as confirm leaves it
 keep() { printf 'output=%s\nmode=%s\n' "$1" "$2" >"${CONF}"; }
 
-"${SETTINGS}" display set HDMI-A-1 1920x1080@59.940002
-check "set saves a new choice" "HDMI-A-1 1920x1080@59.940002" "$("${SETTINGS}" display get)"
-[[ ! -e "${CONF}" && "$(grep -c . "${CONF}.new")" -eq 3 ]] && pass "it waits in display.conf.new (a comment and two keys); nothing is kept yet" \
-  || fail "display.conf.new: $(cat "${CONF}.new" 2>/dev/null)"
-rc=0
-"${DISPLAY_TOOL}" apply || rc=$?
-check "a new choice is not applied before the session starts again" "3:" "${rc}:$(log)"
-rm -f "${CONF}.new"
-
 keep HDMI-A-1 1920x1080@59.940002
 "${DISPLAY_TOOL}" apply >/dev/null
 check "a chosen output is the only one on, at its mode" \
@@ -140,10 +134,10 @@ for bad in "HDMI-A-1 800x600" "DP-9 auto" "HDMI-A-1 1920x1080@12" "a;b auto" "HD
   out="$("${SETTINGS}" display set ${bad} 2>&1)" && fail "set ${bad} should fail"
   [[ "${out}" == Error:* ]] || fail "set ${bad}: no 'Error:' line: ${out}"
 done
-check "a refused choice saves nothing" "eDP-1 auto:no" "$("${SETTINGS}" display get):$([[ -e "${CONF}.new" ]] && echo yes || echo no)"
+check "a refused choice saves and touches nothing" "eDP-1 auto:no:" "$("${SETTINGS}" display get):$([[ -e "${CONF}.trying" ]] && echo yes || echo no):$(log)"
 pass "set refuses unknown outputs and modes, and anything odd"
 "${SETTINGS}" display set eDP-1 auto
-[[ ! -e "${CONF}.new" ]] && pass "setting the kept choice again leaves nothing to try" || fail "the kept choice went on trial"
+check "setting the kept choice again leaves nothing to try, and touches nothing" "no:" "$([[ -e "${CONF}.trying" ]] && echo yes || echo no):$(log)"
 
 # a saved mode the output doesn't have (another screen) falls back to the session's own
 keep HDMI-A-1 800x600
@@ -175,61 +169,67 @@ keep DP-7 auto
 log >/dev/null
 
 # --- a new choice on trial --------------------------------------------------------------------
+# what the stand-ins say never changes: HDMI-A-1, at 1920x1080@60, is always the one that is on
+echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
+pending() { "${SETTINGS}" display pending || echo none; }
+OWN_SCREENS="wlr-randr --output eDP-1 --off --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@60Hz"
+PARKED="wlrctl pointer move 32767 32767"
 export RETROBOX_DISPLAY_TRIAL_SECS=1
-export RETROBOX_DISPLAY_RESTART="${STUBS}/restart"
-# shellcheck disable=SC2016  # expanded by the stand-in, not here
-printf '#!/bin/sh\necho restart >>"$STUB_LOG"\n' >"${STUBS}/restart"
-chmod +x "${STUBS}/restart"
-keep HDMI-A-1 auto
+rm -f "${CONF}"
+"${DISPLAY_TOOL}" start
+check "start writes down the screens it finds" "HDMI-A-1 1920x1080@60 0,0:" "$(cat "${XDG_RUNTIME_DIR}/retrobox-display.own"):$(log)"
 
-"${SETTINGS}" display set HDMI-A-1 1920x1080@59.940002
-"${DISPLAY_TOOL}" start >/dev/null
-check "start tries the new choice (after video=)" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
-wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
-check "it is pending, and the kept one is still there" "HDMI-A-1 1920x1080@59.940002:HDMI-A-1 auto" \
-  "$("${SETTINGS}" display pending):$(sed -n 's/^output=//p' "${CONF}") $(sed -n 's/^mode=//p' "${CONF}")"
+check "set says nothing when it goes well" "" "$("${SETTINGS}" display set eDP-1 1280x720@60 2>/dev/null)"
+check "a new output is on screen at once, and the pointer is parked again" \
+  "wlr-randr --output eDP-1 --on --pos 0,0 --mode 1280x720@60Hz --output HDMI-A-1 --off
+${PARKED}" "$(log)"
+check "it is pending, and nothing is kept yet" "eDP-1 1280x720@60:eDP-1 1280x720@60:no" \
+  "$(pending):$("${SETTINGS}" display get):$([[ -e "${CONF}" ]] && echo yes || echo no)"
 "${SETTINGS}" display confirm
 sleep 1.5
-check "confirmed: kept, nothing pending, and the timer does nothing" "HDMI-A-1 1920x1080@59.940002:1:" \
-  "$("${SETTINGS}" display get):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1):$(log)"
-[[ ! -e "${CONF}.trying" && ! -e "${CONF}.new" ]] && pass "no trial file is left" || fail "trial files left behind"
+check "confirmed: kept, nothing pending, and the timer does nothing" "eDP-1 1280x720@60:none:" "$("${SETTINGS}" display get):$(pending):$(log)"
 
-"${SETTINGS}" display set HDMI-A-1 1280x720@60
-"${DISPLAY_TOOL}" start >/dev/null
-log >/dev/null
+"${SETTINGS}" display set auto 1280x720@60 2>/dev/null
+check "a mode with the output on auto: first the screens the session started with" "${OWN_SCREENS}
+wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1280x720@60Hz
+${PARKED}" "$(log)"
 sleep 1.5
-check "no answer: the trial is dropped and the session starts over" "restart:1" \
-  "$(log):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1)"
-"${DISPLAY_TOOL}" start >/dev/null
-check "...on the kept choice" "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
-wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off" "$(log)"
+check "no answer: the kept choice comes back by itself" \
+  "wlr-randr --output eDP-1 --on --pos 0,0 --mode 1280x720@60Hz --output HDMI-A-1 --off
+${PARKED}:eDP-1 1280x720@60:none" "$(log):$("${SETTINGS}" display get):$(pending)"
 
 export RETROBOX_DISPLAY_TRIAL_SECS=30
-"${SETTINGS}" display set HDMI-A-1 1280x720@60
-"${DISPLAY_TOOL}" start >/dev/null
+"${SETTINGS}" display set auto auto 2>/dev/null
+check "back to auto auto: the screens the session started with, on trial too" "${OWN_SCREENS}
+${PARKED}:auto auto" "$(log):$(pending)"
+"${SETTINGS}" display confirm
+"${SETTINGS}" display set HDMI-A-1 1280x720@60 2>/dev/null
+log >/dev/null
+"${SETTINGS}" display revert 2>/dev/null
+check "revert puts the kept one back, with no restart" "${OWN_SCREENS}
+${PARKED}:auto auto:none" "$(log):$("${SETTINGS}" display get):$(pending)"
+
+"${SETTINGS}" display set HDMI-A-1 1280x720@60 2>/dev/null
+"${SETTINGS}" display set auto auto 2>/dev/null
+check "setting the kept choice during a trial ends it" "auto auto:none" "$("${SETTINGS}" display get):$(pending)"
+log >/dev/null
+
+"${SETTINGS}" display set HDMI-A-1 1280x720@60 2>/dev/null
 log >/dev/null
 "${DISPLAY_TOOL}" start 2>"${WORK}/err" >/dev/null
-check "a trial nobody answered (the machine restarted) is dropped at the next start" \
-  "wlr-randr --output HDMI-A-1 --mode 1280x720@60Hz
-wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1920x1080@59.940002Hz --output eDP-1 --off:1:1" \
-  "$(log):$(grep -c 'never confirmed' "${WORK}/err"):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1)"
+check "a trial nobody answered (the machine restarted) is dropped at the next start" ":1:none" \
+  "$(log):$(grep -c 'never confirmed' "${WORK}/err"):$(pending)"
 
-"${SETTINGS}" display set HDMI-A-1 1280x720@60
-"${DISPLAY_TOOL}" start >/dev/null
-log >/dev/null
-"${DISPLAY_TOOL}" revert
-check "revert drops it; the kept one stays" "1:HDMI-A-1 1920x1080@59.940002" \
-  "$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1):$("${SETTINGS}" display get)"
-
-"${SETTINGS}" display set auto auto
-"${DISPLAY_TOOL}" start >/dev/null
-check "back to auto auto: kept at once (nothing to try)" "auto auto:1" \
-  "$("${SETTINGS}" display get):$("${SETTINGS}" display pending >/dev/null && echo 0 || echo 1)"
+echo "HDMI-A-1 1280x720@60 0,0" >"${XDG_RUNTIME_DIR}/retrobox-display.own"
+"${SETTINGS}" display set HDMI-A-1 auto 2>/dev/null
+check "auto is the mode the session started with, when another one is on screen" \
+  "wlr-randr --output HDMI-A-1 --on --pos 0,0 --mode 1280x720@60Hz --output eDP-1 --off
+${PARKED}" "$(log)"
+"${SETTINGS}" display revert 2>/dev/null
 log >/dev/null
 out="$("${SETTINGS}" display confirm 2>&1)" && fail "confirm with nothing pending" || [[ "${out}" == Error:* ]] && pass "confirm with nothing pending: Error: line"
-unset RETROBOX_DISPLAY_TRIAL_SECS RETROBOX_DISPLAY_RESTART
-rm -f "${CONF}"
-echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
+unset RETROBOX_DISPLAY_TRIAL_SECS
+rm -f "${CONF}" "${XDG_RUNTIME_DIR}/retrobox-display.own"
 
 # --- X11 (Openbox) ----------------------------------------------------------------------
 unset WAYLAND_DISPLAY
@@ -254,6 +254,11 @@ echo "quiet video=HDMI-1:1280x720@60" >"${RETROBOX_CMDLINE_FILE}"
 "${DISPLAY_TOOL}" start
 check "start on X11 does not apply video= (the X server takes the kernel's mode)" "" "$(log)"
 echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
+
+"${SETTINGS}" display set eDP-1 1280x720@60.00 2>/dev/null
+"${SETTINGS}" display revert 2>/dev/null
+check "a trial and the way back: every output where it was, and the primary one" "xrandr --output eDP-1 --mode 1280x720 --rate 60.00 --pos 0x0 --primary --output HDMI-1 --off
+xrandr --output eDP-1 --mode 1920x1080 --rate 60.01 --pos 0x0 --output HDMI-1 --mode 1920x1080 --rate 60.00 --pos 1920x0 --primary" "$(log)"
 
 # xrandr is never used in a Wayland session, whatever DISPLAY says (Xwayland's outputs are fake)
 export WAYLAND_DISPLAY=wayland-0

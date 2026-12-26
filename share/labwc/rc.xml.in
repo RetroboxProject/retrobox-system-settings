@@ -75,11 +75,17 @@
        black) while it runs a game or an app, and gets the focus back when
        something closes before that window opens, such as the overlay's
        install screen: without this, Kodi or a game started after installing
-       it could open under EmulationStation's black window. -->
+       it could open under EmulationStation's black window.
+       EmulationStation's is maximized too: labwc keeps a maximized window as
+       big as the screen when the video mode changes (retrobox-display), and
+       a borderless one that only happens to be that big stays as it was. -->
   <windowRules>
     <windowRule identifier="*">
       <action name="Raise"/>
       <action name="Focus"/>
+    </windowRule>
+    <windowRule identifier="retrobox-emulationstation">
+      <action name="Maximize"/>
     </windowRule>
   </windowRules>
 </labwc_config>
