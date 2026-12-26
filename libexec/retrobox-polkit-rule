@@ -9,6 +9,8 @@
 #     action org.retroboxproject.system-settings.set),
 #   * update the system (retrobox-update, from EmulationStation's updates; the
 #     polkit action org.retroboxproject.system-settings.update),
+#   * install the packages that an emulator needs (retrobox-core's installers;
+#     the polkit action org.retroboxproject.core.packages),
 #   * restart lightdm.service: a session that LightDM started (Openbox, or labwc
 #     with a display manager) starts over by restarting LightDM, which is what
 #     EmulationStation's settings that need it do (retrobox-system-settings
@@ -47,16 +49,17 @@ if [[ -n "${unit}" ]]; then
 // Written ${mark}: ${who} may power off and reboot from any
 // session (EmulationStation sends systemctl poweroff and reboot), start,
 // stop and restart ${unit} (ssh included), and set the system's time
-// zone, keyboard layout and language (retrobox-system-settings, from EmulationStation)
-// and update the system (retrobox-update, from EmulationStation too).
+// zone, keyboard layout and language (retrobox-system-settings, from EmulationStation),
+// update the system (retrobox-update, from EmulationStation too) and
+// install the packages of the emulators (retrobox-core).
 RULE
 else
   cat <<RULE
 // Written ${mark}: ${who} may power off and reboot from any
 // session (EmulationStation sends systemctl poweroff and reboot), and set
 // the system's time zone, keyboard layout and language (retrobox-system-settings,
-// from EmulationStation), and update the system (retrobox-update, from
-// EmulationStation too).
+// from EmulationStation), update the system (retrobox-update, from
+// EmulationStation too) and install the packages of the emulators (retrobox-core).
 RULE
 fi
 cat <<RULE
@@ -88,7 +91,8 @@ cat <<'RULE'
       action.id == "org.freedesktop.locale1.set-keyboard" ||
       action.id == "org.freedesktop.locale1.set-locale" ||
       action.id == "org.retroboxproject.system-settings.set" ||
-      action.id == "org.retroboxproject.system-settings.update") {
+      action.id == "org.retroboxproject.system-settings.update" ||
+      action.id == "org.retroboxproject.core.packages") {
     return polkit.Result.YES;
   }
   return polkit.Result.NOT_HANDLED;

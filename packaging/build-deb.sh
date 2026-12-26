@@ -92,7 +92,7 @@ build() {
 ## retrobox-system-settings
 stage="$(new_package retrobox-system-settings)"
 add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-files bin/retrobox-update libexec/retrobox-polkit-rule \
-  libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-apt libexec/retrobox-display \
+  libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-display \
   libexec/retrobox-session-steps libexec/retrobox-lightdm-config libexec/retrobox-console-user \
   libexec/retrobox-mobile-firewall share/releases.d
 # the polkit action of retrobox-settings-helper (Debian's keyboard and language, with pkexec)
@@ -118,7 +118,6 @@ command_link "${stage}" retrobox-xdp-dns bin/retrobox-xdp-dns
 command_link "${stage}" retrobox-files bin/retrobox-files
 command_link "${stage}" retrobox-polkit-rule libexec/retrobox-polkit-rule
 command_link "${stage}" retrobox-update bin/retrobox-update
-command_link "${stage}" retrobox-apt libexec/retrobox-apt
 command_link "${stage}" retrobox-mobile-firewall libexec/retrobox-mobile-firewall
 # puts the iptables rules of the phone page's port back at boot (only when open used plain iptables)
 mkdir -p "${stage}/usr/lib/systemd/system"
@@ -127,7 +126,7 @@ sed "s|@LIBEXEC@|/${RETROBOX_PATH}/libexec|g" "${ROOT}/share/systemd/system/retr
 # /etc/sudoers.d, both conffiles (the administrator may remove them; sudo
 # ignores a file that is not 0440): sudo's password prompt showing what is
 # typed (an asterisk per character), and no password for the retrobox group's
-# updates and package installs (retrobox-update, retrobox-apt)
+# updates (retrobox-update)
 mkdir -p "${stage}/etc/sudoers.d"
 : >"${stage}/DEBIAN/conffiles"
 for rule in retrobox-pwfeedback retrobox-nopasswd; do
@@ -185,8 +184,8 @@ control "${stage}" retrobox-system-settings \
   "retrobox-polkit-rule, the polkit rule that lets the console's user do that," \
   "power off and reboot, and sudo's password prompt showing an asterisk per" \
   "character typed (/etc/sudoers.d/retrobox-pwfeedback). The retrobox group" \
-  "runs retrobox-update and retrobox-apt (the installers' apt) as root without" \
-  "a password (/etc/sudoers.d/retrobox-nopasswd); the session packages put the" \
+  "updates the system and installs the packages of the emulators without a" \
+  "password (polkit, /etc/sudoers.d/retrobox-nopasswd); the session packages put the" \
   "console's user in it."
 build "${stage}" retrobox-system-settings
 
