@@ -1,0 +1,4 @@
+# The brightness slider of retrobox-overlay writes the built-in panel's backlight
+# directly (the video group: the console's user), without a program per step;
+# where this is not, it goes through logind.
+ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video $sys$devpath/brightness", RUN+="/bin/chmod g+w $sys$devpath/brightness"

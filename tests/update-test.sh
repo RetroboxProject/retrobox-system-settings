@@ -147,6 +147,20 @@ pending() { PATH="${WORK}/apt:${PATH}" RETROBOX_UPDATE_STATE_DIR="${WORK}/pendin
 [[ "$(pending)" == "Debian trixie 2" && "$(pending)" == "Debian trixie 2" ]] || fail "pending: $(pending)"
 [[ "$(grep -c 'apt-get -qq update' "${WORK}/apt.log")" == 1 ]] || fail "the lists are read more than once a day: $(cat "${WORK}/apt.log")"
 pass "--pending says the system's channel and how many of its packages have a newer version"
+# (and Flatpak's, of the system and of who asks)
+chmod 755 "${WORK}"
+cat >"${WORK}/apt/flatpak" <<'SH'
+#!/bin/sh
+echo "$(id -nu) ${HOME} $*" >&2
+case "$*" in *--system*) echo flathub; echo flathub ;; *) echo flathub; echo beta ;; esac
+SH
+chmod +x "${WORK}/apt/flatpak"
+[[ "$(HOME=/root PKEXEC_UID=65534 pending 2>"${WORK}/flatpak.log")" == $'Debian trixie 2\nFlatpak beta 1\nFlatpak flathub 3' ]] || fail "pending with Flatpak: $(PKEXEC_UID=65534 pending 2>&1)"
+[[ "$(cat "${WORK}/flatpak.log")" == "root /root remote-ls --system --updates --columns=origin"$'\n'"nobody $(getent passwd 65534 | cut -d: -f6) remote-ls --user --updates --columns=origin" ]] ||
+  fail "flatpak: $(cat "${WORK}/flatpak.log")"
+[[ "$(pending 2>/dev/null)" == $'Debian trixie 2\nFlatpak flathub 2' ]] || fail "root has no apps of its own: $(pending 2>&1)"
+pass "...and those of Flatpak, with the ones of the user who asks"
+rm "${WORK}/apt/flatpak"
 PKEXEC_UID=1000 "${UPDATE}" --download-only "${WORK}/dl4" 2>/dev/null && fail "--download-only taken from pkexec"
 pass "--download-only is not taken from pkexec"
 
@@ -166,12 +180,17 @@ cat >"${WORK}/fake-update" <<'SH'
 echo "fake update $*"
 SH
 chmod +x "${STUBS}/pkexec" "${WORK}/fake-update"
-settings() { PATH="${STUBS}:${PATH}" RETROBOX_UPDATERS="${UPDATERS}" "${SETTINGS}" "$@"; }
+settings() { PATH="${STUBS}:${PATH}" RETROBOX_UPDATERS="${UPDATERS}" RETROBOX_MACHINE_UPDATER="${MACHINE_UPDATER:-}" "${SETTINGS}" "$@"; }
 UPDATERS="${WORK}/none ${WORK}/fake-update"
 settings update available || fail "update not available"
 out="$(settings update run --allow-prereleases)" || fail "update run: ${out}"
 [[ "${out}" == $'updating...\nfake update --allow-prereleases' ]] || fail "output: ${out}"
 grep -qx "pkexec --disable-internal-agent ${WORK}/fake-update --allow-prereleases" "${WORK}/pkexec.log" || fail "pkexec: $(cat "${WORK}/pkexec.log")"
+[[ "$(settings update pending)" == $'updating...\nfake update --pending' ]] || fail "update pending: $(settings update pending)"
+printf '#!/bin/sh\necho "machine update $*"\n' >"${WORK}/machine-update"
+chmod +x "${WORK}/machine-update"
+[[ "$(MACHINE_UPDATER="${WORK}/machine-update" settings update run)" == $'updating...\nmachine update ' ]] || fail "the machine's own updater does not go first"
+pass "the machine's own updater goes first, and what is pending is retrobox-update's word"
 out="$(DENY=1 settings update run)" && fail "a refusal must fail"
 [[ "${out}" == "Error: cannot update: not authorized"* ]] || fail "refusal: ${out}"
 UPDATERS="${WORK}/none"

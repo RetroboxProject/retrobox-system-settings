@@ -23,7 +23,7 @@
   </action>
 
   <!-- retrobox-update, run with pkexec by retrobox-system-settings update
-       (the overlay's System page): the system's update, and Retrobox's. -->
+       (EmulationStation's updates): the system's update, and Retrobox's. -->
   <action id="org.retroboxproject.system-settings.update">
     <description>Update the system and Retrobox</description>
     <message>Authentication is required to update the system.</message>

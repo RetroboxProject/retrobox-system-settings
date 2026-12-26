@@ -6,7 +6,7 @@
 #   retrobox-system-settings clock get | auto on|off | set DATE TIME
 #   retrobox-system-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
 #   retrobox-system-settings locale get | list | set LANGUAGE
-#   retrobox-system-settings update available | run [--allow-prereleases]
+#   retrobox-system-settings update available | pending | run [--allow-prereleases]
 #   retrobox-system-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
 #   retrobox-system-settings display pending | confirm | revert
 #
@@ -31,11 +31,14 @@
 # auto says where they come from, and set, only when they are not automatic,
 # takes a date (YYYY-MM-DD) and a time (HH:MM[:SS]), either "" to keep it.
 #
-# update updates the system (the overlay's System page offers it): run
-# runs retrobox-update as root through pkexec (its own polkit action, in the
-# same rule), and prints what it does as it goes; available
-# says (exit status 0) whether it can, here: retrobox-update installed where
-# the polkit action expects it, pkexec and apt.
+# update updates all of the machine (EmulationStation's updates offer it): run
+# runs the machine's own updater, if it has one (nx-debian's nxd-update, which
+# runs retrobox-update too), else retrobox-update, as root through pkexec
+# (their own polkit actions, with no password for the console's user), and
+# prints what it does as it goes; pending prints what there is to update of the
+# system (retrobox-update --pending says how); available says (exit status 0)
+# whether it can, here: retrobox-update installed where the polkit action
+# expects it, pkexec and apt.
 #
 # display is the main screen and its resolution (libexec/retrobox-display, which
 # says how: wlr-randr in the labwc session, xrandr in the Openbox one): outputs
@@ -74,6 +77,8 @@ LOCALE_DEFAULT="${RETROBOX_LOCALE_DEFAULT:-/etc/default/locale}"
 SETTINGS_HELPERS="${RETROBOX_SETTINGS_HELPERS:-/opt/retrobox/libexec/retrobox-settings-helper /usr/local/libexec/retrobox-system-settings/retrobox-settings-helper}"
 # where the package and install.sh put retrobox-update (root's, for pkexec)
 UPDATERS="${RETROBOX_UPDATERS:-/opt/retrobox/bin/retrobox-update /usr/local/libexec/retrobox-system-settings/retrobox-update}"
+# the updater of the machine itself, which does what retrobox-update does and more
+MACHINE_UPDATER="${RETROBOX_MACHINE_UPDATER:-/usr/bin/nxd-update}"
 LOCALTIME="${RETROBOX_LOCALTIME:-/etc/localtime}"
 SELF_DIR="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 # the screen tool and the session's restart, next to this program's tree (bin/ -> libexec/)
@@ -350,11 +355,17 @@ update_available() {
   updater >/dev/null && have pkexec && have apt-get
 }
 
-# Its output as it goes (the overlay shows it); its exit status.
+# Its output as it goes (EmulationStation shows it); its exit status.
 update_run() {
-  local path
-  path="$(updater)" || fail "cannot update: retrobox-update is not installed (the retrobox-system-settings package, or install.sh)"
+  local path="${MACHINE_UPDATER}"
+  [[ -x "${path}" ]] || path="$(updater)" || fail "cannot update: retrobox-update is not installed (the retrobox-system-settings package, or install.sh)"
   as_root "update" "${path}" "$@"
+}
+
+update_pending() {
+  local path
+  path="$(updater)" || fail "retrobox-update is not installed"
+  as_root "look for updates" "${path}" --pending
 }
 
 ## Display --------------------------------------------------------------------
@@ -408,6 +419,7 @@ case "${1:-} ${2:-}" in
 "locale list") locale_available ;;
 "locale set") [[ $# -eq 3 ]] || usage 2; locale_set "$3" ;;
 "update available") [[ $# -eq 2 ]] || usage 2; update_available ;;
+"update pending") [[ $# -eq 2 ]] || usage 2; update_pending ;;
 "update run")
   [[ $# -eq 2 || ($# -eq 3 && "$3" == --allow-prereleases) ]] || usage 2
   update_run "${@:3}"

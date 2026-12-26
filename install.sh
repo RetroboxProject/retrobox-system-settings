@@ -171,7 +171,7 @@ readonly POLKIT_DIR="${RETROBOX_POLKIT_DIR:-/etc/polkit-1/rules.d}"
 readonly POLKIT_ACTIONS_DIR="${RETROBOX_POLKIT_ACTIONS_DIR:-/usr/share/polkit-1/actions}"
 readonly POLICY_NAME="org.retroboxproject.system-settings.policy"
 readonly SETTINGS_HELPER="${RETROBOX_SETTINGS_HELPER:-/usr/local/libexec/retrobox-system-settings/retrobox-settings-helper}"
-# retrobox-update (the system's update, from the overlay), next to it, with
+# retrobox-update (the system's update, from EmulationStation), next to it, with
 # its list of Retrobox's repositories (releases.d)
 UPDATER="$(dirname -- "${SETTINGS_HELPER}")/retrobox-update"
 readonly UPDATER

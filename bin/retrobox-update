@@ -21,7 +21,9 @@
 #      are not installed are not added, except the ones a list names after
 #      its repository (REPO PACKAGE...): those are installed if they are not.
 #      (When Retrobox has an apt repository, step 1 will do this.)
-#   3. apt-get autoremove --purge and apt-get clean.
+#   3. flatpak update: the apps of the system, and those of the user who runs
+#      this.
+#   4. apt-get autoremove --purge and apt-get clean.
 #
 # --no-apt only does step 2;
 # --no-recommends installs no Recommends (a system built without them).
@@ -31,9 +33,9 @@
 # not needed.
 #
 # --pending changes nothing: it says how many packages of the system would be
-# updated, as "Debian trixie 12": where they come from and its channel, as
-# sources.list names it (trixie, stable, testing, sid...). The lists of
-# packages are read again once a day.
+# updated, in a line for each place they come from, with its channel: "Debian
+# trixie 12", as sources.list names it (trixie, stable, testing, sid...), and
+# "Flatpak flathub 3", if there are any. apt's lists are read again once a day.
 #
 # Runs itself through pkexec when it is not root (its own polkit action: see
 # retrobox-system-settings). Sleep, shutdown
@@ -107,6 +109,20 @@ if [[ -z "${DOWNLOAD_ONLY}" && "${EUID}" -ne 0 ]]; then
     exec pkexec "${SELF}" --escalated "${ARGS[@]}"
 fi
 
+# flatpaks COMMAND [OPTION...]: flatpak's command, for the apps of the system
+# and for those of the user who runs this
+flatpaks() {
+    local command="$1" uid="${PKEXEC_UID:-${SUDO_UID:-0}}" status=0
+    shift
+    command -v flatpak > /dev/null 2>&1 || return 0
+    flatpak "${command}" --system "$@" || status=$?
+    if [[ "${uid}" -ne 0 ]]; then
+        runuser -u "$(id -nu "${uid}")" -- env "HOME=$(getent passwd "${uid}" | cut -d: -f6)" \
+            flatpak "${command}" --user "$@" || status=$?
+    fi
+    return "${status}"
+}
+
 if [[ "${PENDING}" -eq 1 ]]; then
     if [[ -z "$(find "${STATE_DIR}/lists" -mmin -1440 2> /dev/null)" ]] && apt-get -qq update >&2; then
         mkdir -p "${STATE_DIR}"
@@ -118,6 +134,7 @@ if [[ "${PENDING}" -eq 1 ]]; then
         awk 'NF == 2 && ($1 == "Debian" || $1 == "Ubuntu") && $2 !~ /[-\/]/ { print; exit }')"
     [[ -n "${source}" ]] || die "the system's archive is not in sources.list"
     printf '%s %s\n' "${source}" "$(apt-get -s dist-upgrade | grep -c '^Inst ' || true)"
+    { flatpaks remote-ls --updates --columns=origin || true; } | sort | uniq -c | awk '{ print "Flatpak", $2, $1 }'
     exit 0
 fi
 
@@ -418,6 +435,8 @@ for state in "${work}"/*/state; do
 done
 
 if [[ "${NO_APT}" -eq 0 ]]; then
+    log "the Flatpak apps"
+    flatpaks update -y --noninteractive || warn "not every Flatpak app could be updated"
     log "cleaning up"
     "${APT[@]}" autoremove --purge
     "${APT[@]}" clean

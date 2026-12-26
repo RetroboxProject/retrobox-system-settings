@@ -106,6 +106,8 @@ sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
 mkdir -p "${stage}/usr/share/polkit-1/rules.d"
 "${ROOT}/libexec/retrobox-polkit-rule" --mark "by the retrobox-system-settings package" --group retrobox \
   >"${stage}/usr/share/polkit-1/rules.d/50-retrobox-console.rules"
+# the brightness of a built-in screen, for the video group
+install -D -m 0644 "${ROOT}/share/udev/64-retrobox-backlight.rules" "${stage}/usr/lib/udev/rules.d/64-retrobox-backlight.rules"
 cp "${ROOT}/README.md" "${stage}/usr/share/doc/retrobox-system-settings/"
 # the component's manifest, for retrobox-core (bin/retrobox --components)
 mkdir -p "${stage}/usr/share/retrobox/components/system-settings"
@@ -147,6 +149,10 @@ set -e
 if [ "$1" = configure ] && ! getent group retrobox >/dev/null 2>&1; then
     addgroup --system retrobox >/dev/null 2>&1 || groupadd --system retrobox
 fi
+if [ "$1" = configure ] && command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=backlight --action=add >/dev/null 2>&1 || true
+fi
 # the port of EmulationStation's "configure from your phone" page, in the firewall that runs (if one does);
 # a failure here never stops the install
 if [ "$1" = configure ]; then
@@ -175,7 +181,7 @@ control "${stage}" retrobox-system-settings \
   "mode, retrobox-xdp-dns, XDP's DNS" \
   "over TLS on and off (its network settings' toggle), retrobox-files, the" \
   "file manager (Thunar) that EmulationStation opens, retrobox-update, the" \
-  "system's update with Retrobox's packages (the overlay's System page)," \
+  "system's update with Flatpak's and Retrobox's packages," \
   "retrobox-polkit-rule, the polkit rule that lets the console's user do that," \
   "power off and reboot, and sudo's password prompt showing an asterisk per" \
   "character typed (/etc/sudoers.d/retrobox-pwfeedback). The retrobox group" \
