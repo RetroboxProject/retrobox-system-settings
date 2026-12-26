@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# retrobox-system-settings: the machine's time zone, clock, keyboard layout and
+# retrobox-console-settings: the machine's time zone, clock, keyboard layout and
 # language, for EmulationStation's system settings in Retrobox's console mode.
 #
-#   retrobox-system-settings timezone get | set ZONE
-#   retrobox-system-settings clock get | auto on|off | set DATE TIME
-#   retrobox-system-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
-#   retrobox-system-settings locale get | list | set LANGUAGE
-#   retrobox-system-settings update available | pending | run [--allow-prereleases]
-#   retrobox-system-settings prereleases get | on | off
-#   retrobox-system-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
-#   retrobox-system-settings display pending | confirm | revert
+#   retrobox-console-settings timezone get | set ZONE
+#   retrobox-console-settings clock get | auto on|off | set DATE TIME
+#   retrobox-console-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
+#   retrobox-console-settings locale get | list | set LANGUAGE
+#   retrobox-console-settings update available | pending | run [--allow-prereleases]
+#   retrobox-console-settings prereleases get | on | off
+#   retrobox-console-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
+#   retrobox-console-settings display pending | confirm | revert
 #
 # This is the program retrobox-core's README asks for ("Console mode and the
 # system's settings"): install.sh points [core] system_settings at it, and
@@ -80,9 +80,9 @@ KEYBOARD_FILE="${RETROBOX_KEYBOARD_FILE:-/etc/default/keyboard}"
 # Debian's language file: where there is one, the helper sets the language
 LOCALE_DEFAULT="${RETROBOX_LOCALE_DEFAULT:-/etc/default/locale}"
 # where the package and install.sh put retrobox-settings-helper (root's, for pkexec)
-SETTINGS_HELPERS="${RETROBOX_SETTINGS_HELPERS:-/opt/retrobox/libexec/retrobox-settings-helper /usr/local/libexec/retrobox-system-settings/retrobox-settings-helper}"
+SETTINGS_HELPERS="${RETROBOX_SETTINGS_HELPERS:-/opt/retrobox/libexec/retrobox-settings-helper /usr/local/libexec/retrobox-console-settings/retrobox-settings-helper}"
 # where the package and install.sh put retrobox-update (root's, for pkexec)
-UPDATERS="${RETROBOX_UPDATERS:-/opt/retrobox/bin/retrobox-update /usr/local/libexec/retrobox-system-settings/retrobox-update}"
+UPDATERS="${RETROBOX_UPDATERS:-/opt/retrobox/bin/retrobox-update /usr/local/libexec/retrobox-console-settings/retrobox-update}"
 # the updater of the machine itself, which does what retrobox-update does and more
 MACHINE_UPDATER="${RETROBOX_MACHINE_UPDATER:-/usr/bin/nxd-update}"
 PRERELEASES_SOURCES="${RETROBOX_APT_SOURCES:-/etc/apt/sources.list.d}/retrobox-prereleases.sources"
@@ -129,7 +129,7 @@ helper_path() {
       return 0
     }
   done
-  echo "Error: retrobox-settings-helper is not installed (install.sh, or the retrobox-system-settings package)"
+  echo "Error: retrobox-settings-helper is not installed (install.sh, or the retrobox-console-settings package)"
   return 1
 }
 
@@ -365,7 +365,7 @@ update_available() {
 # Its output as it goes (EmulationStation shows it); its exit status.
 update_run() {
   local path="${MACHINE_UPDATER}"
-  [[ -x "${path}" ]] || path="$(updater)" || fail "cannot update: retrobox-update is not installed (the retrobox-system-settings package, or install.sh)"
+  [[ -x "${path}" ]] || path="$(updater)" || fail "cannot update: retrobox-update is not installed (the retrobox-console-settings package, or install.sh)"
   as_root "update" "${path}" "$@"
 }
 

@@ -44,7 +44,7 @@ export RETROBOX_POLKIT_ACTIONS_DIR="${WORK}/polkit-actions"
 export RETROBOX_SETTINGS_HELPER="${WORK}/usr-local/libexec/retrobox-settings-helper"
 export RETROBOX_APT_SOURCES="${WORK}/sources.list.d"
 mkdir -p "${RETROBOX_APT_SOURCES}"
-POLICY="${RETROBOX_POLKIT_ACTIONS_DIR}/org.retroboxproject.system-settings.policy"
+POLICY="${RETROBOX_POLKIT_ACTIONS_DIR}/org.retroboxproject.console-settings.policy"
 mkdir -p "${RETROBOX_SYSTEMD_DIR}" "${STUB_STATE}"
 cat >"${STUBS}/systemctl" <<'SH'
 #!/bin/sh
@@ -132,19 +132,19 @@ grep -q "subject.user != \"$(id -un)\"" "${RULE}" && grep -q 'login1.reboot' "${
 grep -q 'manage-units' "${RULE}" && grep -q 'action.lookup("unit") == "retrobox-session-labwc.service"' "${RULE}" || fail "polkit rule does not cover the service"
 grep -q 'timedate1.set-timezone' "${RULE}" && grep -q 'timedate1.set-time"' "${RULE}" && grep -q 'timedate1.set-ntp' "${RULE}" && grep -q 'locale1.set-keyboard' "${RULE}" && grep -q 'locale1.set-locale' "${RULE}" \
   || fail "polkit rule does not cover the time zone, keyboard and language"
-grep -q '"org.retroboxproject.system-settings.set"' "${RULE}" || fail "polkit rule does not cover the settings helper"
+grep -q '"org.retroboxproject.console-settings.set"' "${RULE}" || fail "polkit rule does not cover the settings helper"
 cmp -s "${ROOT}/libexec/retrobox-settings-helper" "${RETROBOX_SETTINGS_HELPER}" || fail "settings helper not installed"
-grep -q "exec.path\">${RETROBOX_SETTINGS_HELPER}<" "${POLICY}" && grep -q 'id="org.retroboxproject.system-settings.set"' "${POLICY}" \
+grep -q "exec.path\">${RETROBOX_SETTINGS_HELPER}<" "${POLICY}" && grep -q 'id="org.retroboxproject.console-settings.set"' "${POLICY}" \
   || fail "settings helper's polkit action wrong: $(cat "${POLICY}")"
 UPDATER="$(dirname "${RETROBOX_SETTINGS_HELPER}")/retrobox-update"
 cmp -s "${ROOT}/bin/retrobox-update" "${UPDATER}" || fail "retrobox-update not installed"
 [[ -f "${RETROBOX_APT_SOURCES}/retrobox.sources" ]] || fail "Retrobox's apt repository not added"
-grep -q "exec.path\">${UPDATER}<" "${POLICY}" && grep -q 'id="org.retroboxproject.system-settings.update"' "${POLICY}" \
-  && grep -q '"org.retroboxproject.system-settings.update"' "${RULE}" || fail "retrobox-update's polkit action or rule wrong"
-grep -q "^system_settings = ${DATA}/bin/retrobox-system-settings\$" "${HOME}/.config/retrobox/retrobox.ini.d/50-labwc.ini" || fail "[core] system_settings not written"
+grep -q "exec.path\">${UPDATER}<" "${POLICY}" && grep -q 'id="org.retroboxproject.console-settings.update"' "${POLICY}" \
+  && grep -q '"org.retroboxproject.console-settings.update"' "${RULE}" || fail "retrobox-update's polkit action or rule wrong"
+grep -q "^system_settings = ${DATA}/bin/retrobox-console-settings\$" "${HOME}/.config/retrobox/retrobox.ini.d/50-labwc.ini" || fail "[core] system_settings not written"
 ! grep -qx 'console_mode = true' "${HOME}/.config/retrobox/retrobox.ini.d/50-labwc.ini" \
   || fail "console_mode still written: $(cat "${HOME}/.config/retrobox/retrobox.ini.d/50-labwc.ini")"
-[[ "$(readlink -- "${HOME}/.local/bin/retrobox-system-settings")" == "${DATA}/bin/retrobox-system-settings" ]] || fail "retrobox-system-settings not linked"
+[[ "$(readlink -- "${HOME}/.local/bin/retrobox-console-settings")" == "${DATA}/bin/retrobox-console-settings" ]] || fail "retrobox-console-settings not linked"
 pass "install renders the service and the config; the profile stays untouched"
 
 # --- 4. the TTY is locked once installed -----------------------------------------------
@@ -187,11 +187,19 @@ mkdir -p "${OLD_DATA}" "${HOME}/.config/retrobox-labwc" "${RETROBOX_POLKIT_DIR}"
 printf '# Written by retrobox-labwc: the labwc gaming session\n[Service]\n' >"${OLD_UNIT}"
 printf '// Written by retrobox-labwc: old rule\n' >"${OLD_RULE}"
 touch "${STUB_STATE}/enabled-retrobox-labwc.service"
-printf 'tty=5\nuser=%s\nsystem_unit=%s\npolkit_rule=%s\n' "$(id -un)" "${OLD_UNIT}" "${OLD_RULE}" >"${OLD_DATA}/.install-manifest"
+# (and retrobox-settings-helper where it was as retrobox-system-settings)
+OLD_HELPER="${WORK}/usr-local/libexec/retrobox-system-settings/retrobox-settings-helper"
+OLD_POLICY="${RETROBOX_POLKIT_ACTIONS_DIR}/org.retroboxproject.system-settings.policy"
+install -D "${ROOT}/libexec/retrobox-settings-helper" "${OLD_HELPER}"
+printf '<!-- Written by retrobox-session-labwc -->\n' >"${OLD_POLICY}"
+ln -sfn "${OLD_DATA}/bin/retrobox-system-settings" "${HOME}/.local/bin/retrobox-system-settings"
+printf 'tty=5\nuser=%s\nsystem_unit=%s\npolkit_rule=%s\nsettings_helper=%s\npolkit_policy=%s\n' "$(id -un)" "${OLD_UNIT}" "${OLD_RULE}" "${OLD_HELPER}" "${OLD_POLICY}" >"${OLD_DATA}/.install-manifest"
 printf 'shell\n' >"${HOME}/.config/retrobox-labwc/on_quit"
 ln -sfn "${OLD_DATA}/bin/retrobox-labwc-session" "${HOME}/.local/bin/retrobox-labwc-session"
 install_sh >/dev/null 2>&1 || fail "the move to the new names failed"
 [[ ! -e "${OLD_UNIT}" && ! -e "${OLD_RULE}" && ! -e "${STUB_STATE}/enabled-retrobox-labwc.service" ]] || fail "old service or rule left"
+[[ ! -e "$(dirname "${OLD_HELPER}")" && ! -e "${OLD_POLICY}" && ! -L "${HOME}/.local/bin/retrobox-system-settings" ]] || fail "old settings helper, action or link left"
+[[ -x "${RETROBOX_SETTINGS_HELPER}" && -f "${POLICY}" && -f "${RETROBOX_APT_SOURCES}/retrobox.sources" ]] || fail "the settings helper is not in its new place"
 [[ ! -e "${OLD_DATA}" && ! -e "${HOME}/.config/retrobox-labwc" && ! -L "${HOME}/.local/bin/retrobox-labwc-session" ]] || fail "old copy, config or link left"
 grep -q 'TTYPath=/dev/tty5' "${UNIT}" && [[ -f "${RETROBOX_POLKIT_DIR}/50-retrobox-console.rules" ]] || fail "not installed under the new names on tty5"
 [[ "$(cat "${HOME}/.config/retrobox/session-labwc/on_quit")" == "shell" ]] || fail "the on-quit choice was not kept"
@@ -480,8 +488,8 @@ grep -q 'wlrctl is not installed' "${WORK}/out" || fail "missing wlrctl not repo
 grep -q 'libexec/mouse-hide' "${HOME}/.config/retrobox/session-labwc/autostart" || fail "autostart does not run mouse-hide"
 pass "mouse-hide parks the pointer in the corner, mouse-show centres it"
 
-# --- 12. retrobox-system-settings: the system's time zone and keyboard ----------------------
-SETTINGS="${ROOT}/bin/retrobox-system-settings"
+# --- 12. retrobox-console-settings: the system's time zone and keyboard ----------------------
+SETTINGS="${ROOT}/bin/retrobox-console-settings"
 SYS="${WORK}/system-settings"
 mkdir -p "${SYS}/bin" "${SYS}/zoneinfo/Europe"
 : >"${SYS}/zoneinfo/Europe/Madrid"
@@ -607,7 +615,7 @@ out="$(settings locale set xx_XX)" && fail "an unknown language must fail"
 [[ "${out}" == "Error: unknown language 'xx_XX'"* ]] || fail "unknown language: ${out}"
 unset RETROBOX_LOCALE_GEN RETROBOX_SUPPORTED_LOCALES
 pass "a language the system does not have is generated first (locale.gen, locale-gen)"
-pass "retrobox-system-settings reads and sets the system's time zone, keyboard (Debian's file or localed) and language, and says why it can't"
+pass "retrobox-console-settings reads and sets the system's time zone, keyboard (Debian's file or localed) and language, and says why it can't"
 
 # --- 12b. retrobox-xdp-dns: XDP's DNS over TLS on, off and status ---------------------------
 XDP="${ROOT}/bin/retrobox-xdp-dns"

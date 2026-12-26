@@ -3,21 +3,21 @@
 # group), with no password:
 #   * power off and reboot from any session (EmulationStation sends
 #     systemctl poweroff and reboot; ssh too),
-#   * set the system's time zone, clock, keyboard layout and language (retrobox-system-settings,
+#   * set the system's time zone, clock, keyboard layout and language (retrobox-console-settings,
 #     from EmulationStation's system settings in console mode; on Debian the
 #     keyboard and the language through retrobox-settings-helper, the polkit
-#     action org.retroboxproject.system-settings.set),
+#     action org.retroboxproject.console-settings.set),
 #   * update the system (retrobox-update, from EmulationStation's updates; the
-#     polkit action org.retroboxproject.system-settings.update),
+#     polkit action org.retroboxproject.console-settings.update),
 #   * install the packages that an emulator needs (retrobox-core's installers;
 #     the polkit action org.retroboxproject.core.packages),
 #   * restart lightdm.service: a session that LightDM started (Openbox, or labwc
 #     with a display manager) starts over by restarting LightDM, which is what
-#     EmulationStation's settings that need it do (retrobox-system-settings
+#     EmulationStation's settings that need it do (retrobox-console-settings
 #     display restart),
 #   * with --unit, start, stop and restart that systemd unit (the labwc
 #     session's service).
-# The retrobox-system-settings package has it for the retrobox group, whatever
+# The retrobox-console-settings package has it for the retrobox group, whatever
 # the session (/usr/share/polkit-1/rules.d); install.sh writes it for the user
 # who runs it, and a system set up otherwise writes it with this, e.g.:
 #   retrobox-polkit-rule neon > /etc/polkit-1/rules.d/50-retrobox-console.rules
@@ -49,7 +49,7 @@ if [[ -n "${unit}" ]]; then
 // Written ${mark}: ${who} may power off and reboot from any
 // session (EmulationStation sends systemctl poweroff and reboot), start,
 // stop and restart ${unit} (ssh included), and set the system's time
-// zone, keyboard layout and language (retrobox-system-settings, from EmulationStation),
+// zone, keyboard layout and language (retrobox-console-settings, from EmulationStation),
 // update the system (retrobox-update, from EmulationStation too) and
 // install the packages of the emulators (retrobox-core).
 RULE
@@ -57,7 +57,7 @@ else
   cat <<RULE
 // Written ${mark}: ${who} may power off and reboot from any
 // session (EmulationStation sends systemctl poweroff and reboot), and set
-// the system's time zone, keyboard layout and language (retrobox-system-settings,
+// the system's time zone, keyboard layout and language (retrobox-console-settings,
 // from EmulationStation), update the system (retrobox-update, from
 // EmulationStation too) and install the packages of the emulators (retrobox-core).
 RULE
@@ -90,8 +90,8 @@ cat <<'RULE'
       action.id == "org.freedesktop.timedate1.set-time" ||
       action.id == "org.freedesktop.locale1.set-keyboard" ||
       action.id == "org.freedesktop.locale1.set-locale" ||
-      action.id == "org.retroboxproject.system-settings.set" ||
-      action.id == "org.retroboxproject.system-settings.update" ||
+      action.id == "org.retroboxproject.console-settings.set" ||
+      action.id == "org.retroboxproject.console-settings.update" ||
       action.id == "org.retroboxproject.core.packages") {
     return polkit.Result.YES;
   }

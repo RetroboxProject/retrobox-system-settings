@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds the component tarball of this tree: what retrobox-core installs in
 # its components/ folder (bin/retrobox --install-component), for a checkout of
-# retrobox-core with no packages. It holds system-settings/ with the
+# retrobox-core with no packages. It holds console-settings/ with the
 # component's manifest and this whole tree (bin/, libexec/, share/,
-# install.sh): retrobox-system-settings and retrobox-update are found in its
+# install.sh): retrobox-console-settings and retrobox-update are found in its
 # bin/, and its install.sh sets the labwc session up from there. What needs
 # root and a fixed place (the polkit action, sudoers.d, retrostation's
 # defaults, the Openbox xsession) only comes with the packages.
@@ -22,7 +22,7 @@ OUT="${2:-${ROOT}/dist}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
-stage="${WORK}/system-settings"
+stage="${WORK}/console-settings"
 mkdir -p "${stage}"
 cp -a "${ROOT}/bin" "${ROOT}/libexec" "${ROOT}/share" "${ROOT}/install.sh" \
   "${ROOT}/README.md" "${ROOT}/LICENSE" "${stage}/"
@@ -30,6 +30,6 @@ sed "s/@VERSION@/${VERSION}/" "${ROOT}/component.ini" >"${stage}/component.ini"
 printf '%s\n' "${VERSION}" >"${stage}/VERSION"
 
 mkdir -p "${OUT}"
-tarball="${OUT}/retrobox-system-settings-${VERSION}-all.tar.gz"
-tar -C "${WORK}" --owner=0 --group=0 --numeric-owner --sort=name -czf "${tarball}" system-settings
+tarball="${OUT}/retrobox-console-settings-${VERSION}-all.tar.gz"
+tar -C "${WORK}" --owner=0 --group=0 --numeric-owner --sort=name -czf "${tarball}" console-settings
 echo "${tarball}"

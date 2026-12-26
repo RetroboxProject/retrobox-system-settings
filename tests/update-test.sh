@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Test of retrobox-update with a stand-in apt-get and flatpak, of Retrobox's apt
-# repositories, and of retrobox-system-settings update and prereleases with a
+# repositories, and of retrobox-console-settings update and prereleases with a
 # stand-in pkexec.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 UPDATE="${ROOT}/bin/retrobox-update"
-SETTINGS="${ROOT}/bin/retrobox-system-settings"
+SETTINGS="${ROOT}/bin/retrobox-console-settings"
 
 command -v apt-get >/dev/null 2>&1 || { echo "skipped: no apt-get"; exit 0; }
 
@@ -97,7 +97,7 @@ PATH="${WORK}/apt:${PATH}" RETROBOX_UPDATE_INHIBITED=1 "${UPDATE}" --allow-prere
 [[ -f "${PRERELEASES}" ]] || fail "--allow-prereleases does not add their repository"
 pass "retrobox-update brings everything through apt, and --allow-prereleases adds their repository"
 
-# --- 4. retrobox-system-settings update and prereleases -------------------------------------------------------
+# --- 4. retrobox-console-settings update and prereleases -------------------------------------------------------
 STUBS="${WORK}/stubs"
 mkdir -p "${STUBS}"
 cat >"${STUBS}/pkexec" <<SH
@@ -130,7 +130,7 @@ UPDATERS="${WORK}/none"
 settings update available && fail "available without retrobox-update"
 out="$(settings update run)" && fail "no updater must fail"
 [[ "${out}" == "Error: cannot update: retrobox-update is not installed"* ]] || fail "missing: ${out}"
-pass "retrobox-system-settings update runs retrobox-update through pkexec, and says why it can't"
+pass "retrobox-console-settings update runs retrobox-update through pkexec, and says why it can't"
 
 
 prereleases() { PATH="${STUBS}:${PATH}" RETROBOX_SETTINGS_HELPERS="${HELPER}" "${SETTINGS}" prereleases "$@"; }
@@ -140,6 +140,6 @@ prereleases off || fail "prereleases off"
 prereleases on || fail "prereleases on"
 [[ "$(prereleases get)" == on ]] || fail "prereleases on changes nothing"
 grep -qx "pkexec --disable-internal-agent ${HELPER} apt-repository prereleases on" "${WORK}/pkexec.log" || fail "pkexec: $(cat "${WORK}/pkexec.log")"
-pass "retrobox-system-settings prereleases puts and takes away their .sources, through pkexec"
+pass "retrobox-console-settings prereleases puts and takes away their .sources, through pkexec"
 
 echo "All update tests passed."

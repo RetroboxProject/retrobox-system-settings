@@ -12,7 +12,7 @@
 # restarts it; status prints "on" or "off" (the file is there or not) and
 # exits 0. The writing and the restart run as root through pkexec and
 # retrobox-settings-helper (the polkit action
-# org.retroboxproject.system-settings.set, which the console's polkit rule
+# org.retroboxproject.console-settings.set, which the console's polkit rule
 # grants without a password), or directly when already root.
 #
 # NetworkManager is left alone and the two coexist: it keeps managing the
@@ -33,7 +33,7 @@ readonly SELF_DIR
 RESOLVED_DROPIN="${RETROBOX_RESOLVED_DROPIN:-/etc/systemd/resolved.conf.d/26-putotebas.conf}"
 RESOLV_CONF="${RETROBOX_RESOLV_CONF:-/etc/resolv.conf}"
 # where the package and install.sh put retrobox-settings-helper (root's, for pkexec)
-SETTINGS_HELPERS="${RETROBOX_SETTINGS_HELPERS:-/opt/retrobox/libexec/retrobox-settings-helper /usr/local/libexec/retrobox-system-settings/retrobox-settings-helper}"
+SETTINGS_HELPERS="${RETROBOX_SETTINGS_HELPERS:-/opt/retrobox/libexec/retrobox-settings-helper /usr/local/libexec/retrobox-console-settings/retrobox-settings-helper}"
 
 fail() {
   echo "Error: $*"
@@ -72,7 +72,7 @@ set_dns() {
     [[ -x "${path}" ]] && break
     path=""
   done
-  [[ -n "${path}" ]] || fail "cannot change the DNS: retrobox-settings-helper is not installed (install.sh, or the retrobox-system-settings package)"
+  [[ -n "${path}" ]] || fail "cannot change the DNS: retrobox-settings-helper is not installed (install.sh, or the retrobox-console-settings package)"
   if ! out="$(pkexec --disable-internal-agent "${path}" xdp-dns "${state}" 2>&1)"; then
     out="$(printf '%s\n' "${out}" | sed '/^$/d' | tail -n 1)"
     case "${out,,}" in

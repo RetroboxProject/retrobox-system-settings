@@ -312,9 +312,9 @@ write_ini "labwc_user = root"
 expect_fail join
 write_ini "labwc_user = ${TEST_USER}"
 join && [[ "$(members)" == "${TEST_USER}" ]] || fail "labwc_user is not in the group"
-dpkg-deb -x "${WORK}/dist/retrobox-system-settings_0.0.0-test_all.deb" "${WORK}/pkg-common"
+dpkg-deb -x "${WORK}/dist/retrobox-console-settings_0.0.0-test_all.deb" "${WORK}/pkg-common"
 grep -q 'isInGroup("retrobox")' "${WORK}/pkg-common/usr/share/polkit-1/rules.d/50-retrobox-console.rules" || fail "the .deb lacks the polkit rule of the group"
-dpkg-deb -f "${WORK}/dist/retrobox-system-settings_0.0.0-test_all.deb" Depends >"${WORK}/out"
+dpkg-deb -f "${WORK}/dist/retrobox-console-settings_0.0.0-test_all.deb" Depends >"${WORK}/out"
 for dep in sudo polkitd pkexec ca-certificates; do grep -qw "${dep}" "${WORK}/out" || fail "the .deb does not depend on ${dep}"; done
 pass "the console's user goes in the retrobox group while it is empty, never root; the polkit rule of the group is in the .deb"
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds the Debian packages of this tree, all in /opt/retrobox:
 #
-#   retrobox-system-settings   what every console needs: retrobox-system-settings
+#   retrobox-console-settings   what every console needs: retrobox-console-settings
 #                              (time zone, keyboard), retrobox-polkit-rule,
 #                              retrobox-volume and the shared helpers
+#   retrobox-system-settings   its old name: only brings the new one
 #   retrobox-session-labwc     the labwc (Wayland) session for LightDM
 #                              (/usr/share/wayland-sessions/retrobox-labwc.desktop)
 #   retrobox-session-openbox   the Openbox (X11) session for a display manager
@@ -69,6 +70,7 @@ maintainer_script() {
 }
 
 # control STAGE NAME DEPENDS RECOMMENDS DESCRIPTION...
+# RELATIONS has any other field ("Breaks: ...", a line each)
 control() {
   local stage="$1" name="$2" depends="$3" recommends="$4"
   shift 4
@@ -77,6 +79,7 @@ control() {
     printf 'Maintainer: RetroboxProject <%s>\nSection: games\nPriority: optional\n' "${HOMEPAGE}"
     printf 'Depends: %s\n' "${depends}"
     [[ -z "${recommends}" ]] || printf 'Recommends: %s\n' "${recommends}"
+    [[ -z "${RELATIONS:-}" ]] || printf '%s\n' "${RELATIONS}"
     printf 'Homepage: %s\nDescription: %s\n' "${HOMEPAGE}" "$1"
     shift
     printf ' %s\n' "$@"
@@ -89,9 +92,9 @@ build() {
   echo "${OUT}/$2_${VERSION}_all.deb"
 }
 
-## retrobox-system-settings
-stage="$(new_package retrobox-system-settings)"
-add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-files bin/retrobox-update libexec/retrobox-polkit-rule \
+## retrobox-console-settings
+stage="$(new_package retrobox-console-settings)"
+add "${stage}" bin/retrobox-console-settings bin/retrobox-xdp-dns bin/retrobox-files bin/retrobox-update libexec/retrobox-polkit-rule \
   libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-display \
   libexec/retrobox-session-steps libexec/retrobox-lightdm-config libexec/retrobox-console-user \
   libexec/retrobox-mobile-firewall
@@ -99,21 +102,21 @@ add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-fi
 mkdir -p "${stage}/usr/share/polkit-1/actions"
 sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
   -e "s|@UPDATER@|/${RETROBOX_PATH}/bin/retrobox-update|" \
-  -e "s|@MARK@|Installed by the retrobox-system-settings package|" \
-  "${ROOT}/share/polkit/org.retroboxproject.system-settings.policy.in" \
-  >"${stage}/usr/share/polkit-1/actions/org.retroboxproject.system-settings.policy"
+  -e "s|@MARK@|Installed by the retrobox-console-settings package|" \
+  "${ROOT}/share/polkit/org.retroboxproject.console-settings.policy.in" \
+  >"${stage}/usr/share/polkit-1/actions/org.retroboxproject.console-settings.policy"
 # what polkit lets the retrobox group do with no password, in any session
 mkdir -p "${stage}/usr/share/polkit-1/rules.d"
-"${ROOT}/libexec/retrobox-polkit-rule" --mark "by the retrobox-system-settings package" --group retrobox \
+"${ROOT}/libexec/retrobox-polkit-rule" --mark "by the retrobox-console-settings package" --group retrobox \
   >"${stage}/usr/share/polkit-1/rules.d/50-retrobox-console.rules"
 # the brightness of a built-in screen, for the video group
 install -D -m 0644 "${ROOT}/share/udev/64-retrobox-backlight.rules" "${stage}/usr/lib/udev/rules.d/64-retrobox-backlight.rules"
-cp "${ROOT}/README.md" "${stage}/usr/share/doc/retrobox-system-settings/"
+cp "${ROOT}/README.md" "${stage}/usr/share/doc/retrobox-console-settings/"
 # the component's manifest, for retrobox-core (bin/retrobox --components)
-mkdir -p "${stage}/usr/share/retrobox/components/system-settings"
+mkdir -p "${stage}/usr/share/retrobox/components/console-settings"
 sed "s/@VERSION@/${VERSION}/" "${ROOT}/component.ini" \
-  >"${stage}/usr/share/retrobox/components/system-settings/component.ini"
-command_link "${stage}" retrobox-system-settings bin/retrobox-system-settings
+  >"${stage}/usr/share/retrobox/components/console-settings/component.ini"
+command_link "${stage}" retrobox-console-settings bin/retrobox-console-settings
 command_link "${stage}" retrobox-xdp-dns bin/retrobox-xdp-dns
 command_link "${stage}" retrobox-files bin/retrobox-files
 command_link "${stage}" retrobox-polkit-rule libexec/retrobox-polkit-rule
@@ -154,13 +157,13 @@ if [ "$1" = configure ] && command -v udevadm >/dev/null 2>&1; then
 fi
 # Retrobox's apt repository: the updates of all its packages come from it
 if [ "$1" = configure ]; then
-    /opt/retrobox/libexec/retrobox-settings-helper apt-repository releases on || echo "retrobox-system-settings: Retrobox's apt repository was not added" >&2
+    /opt/retrobox/libexec/retrobox-settings-helper apt-repository releases on || echo "retrobox-console-settings: Retrobox's apt repository was not added" >&2
 fi
 # the port of EmulationStation's "configure from your phone" page, in the firewall that runs (if one does);
 # a failure here never stops the install
 if [ "$1" = configure ]; then
     systemctl enable retrobox-mobile-firewall.service >/dev/null 2>&1 || true
-    /opt/retrobox/libexec/retrobox-mobile-firewall open || echo "retrobox-system-settings: the firewall was not changed" >&2
+    /opt/retrobox/libexec/retrobox-mobile-firewall open || echo "retrobox-console-settings: the firewall was not changed" >&2
 fi
 SCRIPT
 # takes the apt repositories, and that port out of the firewall, when the package goes (the programs are still there in prerm)
@@ -173,17 +176,18 @@ if [ "$1" = remove ]; then
 fi
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
     systemctl disable retrobox-mobile-firewall.service >/dev/null 2>&1 || true
-    /opt/retrobox/libexec/retrobox-mobile-firewall close || echo "retrobox-system-settings: the firewall was not changed" >&2
+    /opt/retrobox/libexec/retrobox-mobile-firewall close || echo "retrobox-console-settings: the firewall was not changed" >&2
 fi
 SCRIPT
 # a firewall: the one the machine has, else iptables (apt installs the first alternative when none is there)
 # sudo, polkit and what retrobox-update runs are not optional: with a controller in hand there is no way around them
-control "${stage}" retrobox-system-settings \
+RELATIONS="Breaks: retrobox-system-settings (<< ${VERSION})
+Replaces: retrobox-system-settings (<< ${VERSION})" control "${stage}" retrobox-console-settings \
   "bash, systemd, sudo, polkitd, pkexec, ca-certificates, thunar, iptables | ufw | firewalld" \
   "retrobox-core, locales, xkb-data, tzdata, wireplumber | pulseaudio-utils" \
   "Retrobox as the machine's only interface: common part" \
   "What every Retrobox console needs, whichever its session:" \
-  "retrobox-system-settings, which sets the system's time zone and keyboard" \
+  "retrobox-console-settings, which sets the system's time zone and keyboard" \
   "layout and the main screen's resolution from EmulationStation's console" \
   "mode, retrobox-xdp-dns, XDP's DNS" \
   "over TLS on and off (its network settings' toggle), retrobox-files, the" \
@@ -195,6 +199,16 @@ control "${stage}" retrobox-system-settings \
   "updates the system and installs the packages of the emulators without a" \
   "password (polkit, /etc/sudoers.d/retrobox-nopasswd); the session packages put the" \
   "console's user in it."
+build "${stage}" retrobox-console-settings
+
+## retrobox-system-settings: the old name, for the machines that have it
+stage="$(new_package retrobox-system-settings)"
+rmdir "${stage}/${RETROBOX_PATH}" "${stage}/opt"
+# (a retrobox-core from before the new name looks for the old command)
+ln -s retrobox-console-settings "${stage}/usr/bin/retrobox-system-settings"
+control "${stage}" retrobox-system-settings "retrobox-console-settings (= ${VERSION})" "" \
+  "transitional package" \
+  "Its new name is retrobox-console-settings. It can be removed."
 build "${stage}" retrobox-system-settings
 
 ## retrobox-session-labwc
@@ -243,7 +257,7 @@ esac
 exit 0
 SCRIPT
 control "${stage}" retrobox-session-labwc \
-  "retrobox-system-settings (= ${VERSION}), lightdm, retrobox-greeter, libpam-systemd, labwc, pipewire-pulse, foot | alacritty, dbus-bin" \
+  "retrobox-console-settings (= ${VERSION}), lightdm, retrobox-greeter, libpam-systemd, labwc, pipewire-pulse, foot | alacritty, dbus-bin" \
   "dbus-user-session, wlr-randr, wlrctl, xwayland, pulseaudio-utils" \
   "Retrobox as the machine's only interface: labwc session" \
   "A labwc (Wayland) session for LightDM (retrobox-labwc). LightDM is set up" \
@@ -290,7 +304,7 @@ esac
 exit 0
 SCRIPT
 control "${stage}" retrobox-session-openbox \
-  "retrobox-system-settings (= ${VERSION}), lightdm, retrobox-greeter, openbox, xterm | alacritty, python3, libxfixes3" \
+  "retrobox-console-settings (= ${VERSION}), lightdm, retrobox-greeter, openbox, xterm | alacritty, python3, libxfixes3" \
   "picom, pulseaudio-utils, x11-xserver-utils" \
   "Retrobox as the machine's only interface: Openbox session" \
   "An Openbox (X11) session for LightDM (retrobox-openbox), with the picom" \

@@ -2,7 +2,7 @@
 # retrobox-display: the main screen and its resolution, for the Retrobox
 # console sessions (labwc, on Wayland, and Openbox, on X11). It is what
 # EmulationStation's VIDEO OUTPUT and VIDEO MODE (System settings, in console
-# mode) end up calling, through `retrobox-system-settings display ...`.
+# mode) end up calling, through `retrobox-console-settings display ...`.
 #
 #   retrobox-display available            exit 0 if this session's outputs can be read and set
 #   retrobox-display outputs              the connected outputs: "<name> <description>" lines

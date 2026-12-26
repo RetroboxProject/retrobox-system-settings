@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # retrobox-settings-helper: sets the system's keyboard layout and language
 # where systemd-localed may not, and turns XDP's DNS over TLS and Retrobox's
-# apt repositories on and off, as root. Run by retrobox-system-settings and
+# apt repositories on and off, as root. Run by retrobox-console-settings and
 # retrobox-xdp-dns through pkexec.
 #
 #   retrobox-settings-helper keyboard LAYOUT [VARIANT]
@@ -15,7 +15,7 @@
 # they are /etc/default/keyboard (keyboard-configuration) and
 # /etc/default/locale, which X (through udev), the text console, PAM and the
 # sessions read when they start. The polkit action
-# org.retroboxproject.system-settings.set is for this program only, and the
+# org.retroboxproject.console-settings.set is for this program only, and the
 # console's polkit rule (retrobox-polkit-rule) grants it.
 #
 # Only what is checked gets in: an XKB layout and one of its variants (from
@@ -36,7 +36,7 @@
 # apt-repository writes (on) or removes (off) the .sources of one of the two of
 # https://github.com/RetroboxProject/apt, with the key that signs them inside.
 # The package leaves the one of the releases on; the other one is the user's
-# choice (retrobox-system-settings prereleases).
+# choice (retrobox-console-settings prereleases).
 set -euo pipefail
 
 KEYBOARD_FILE="${RETROBOX_KEYBOARD_FILE:-/etc/default/keyboard}"

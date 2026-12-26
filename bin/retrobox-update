@@ -13,7 +13,7 @@
 #   3. apt-get autoremove --purge and apt-get clean.
 #
 # --allow-prereleases puts the repository of the pre-releases first, as
-# retrobox-system-settings prereleases on does (which also says how to take it
+# retrobox-console-settings prereleases on does (which also says how to take it
 # away); --no-recommends installs no Recommends (a system built without them).
 #
 # --pending changes nothing: it says how many packages of the system would be
@@ -22,7 +22,7 @@
 # "Flatpak flathub 3", if there are any. apt's lists are read again once a day.
 #
 # Runs itself through pkexec when it is not root (its own polkit action: see
-# retrobox-system-settings). Sleep, shutdown
+# retrobox-console-settings). Sleep, shutdown
 # and the power button are held off while it runs. Configuration files
 # changed by hand are kept (dpkg's --force-confold).
 # On a Retrobox console no password is asked for it (the polkit rule of

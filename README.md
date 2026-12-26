@@ -1,4 +1,4 @@
-# retrobox-system-settings
+# retrobox-console-settings
 
 What turns a machine into a [Retrobox](https://github.com/RetroboxProject/retrobox-core) console, with Retrobox as its only interface, in one of two sessions, plus [the machine's settings](#system-settings-console-mode) that EmulationStation changes in console mode:
 
@@ -31,22 +31,22 @@ plus `retrobox-core`, systemd and PAM (`libpam-systemd` on Debian). For any TTY 
 On Debian and Ubuntu, with the packages of a [release](../../releases) (or `packaging/build-deb.sh`), which pull what the session needs through apt (LightDM included) and put this tree in `/opt/retrobox` (the retrobox layout). `retrobox-greeter` is not Debian's: it comes from [its own releases](https://github.com/RetroboxProject/retrobox-greeter/releases) (the [installer](https://retroboxproject.github.io) fetches it for you):
 
 ```bash
-sudo apt install ./retrobox-greeter_*.deb ./retrobox-system-settings_*_all.deb ./retrobox-session-labwc_*_all.deb
+sudo apt install ./retrobox-greeter_*.deb ./retrobox-console-settings_*_all.deb ./retrobox-session-labwc_*_all.deb
 ```
 
 With a checkout of retrobox-core and no packages, the **component tarball** of a release
-(`retrobox-system-settings-<version>-all.tar.gz`, or `packaging/build-tarball.sh`) goes in its
-`components/` folder: `bin/retrobox --install-component retrobox-system-settings-*.tar.gz`.
-Retrobox then finds `retrobox-system-settings` and `retrobox-update` in it. What needs root and a fixed
+(`retrobox-console-settings-<version>-all.tar.gz`, or `packaging/build-tarball.sh`) goes in its
+`components/` folder: `bin/retrobox --install-component retrobox-console-settings-*.tar.gz`.
+Retrobox then finds `retrobox-console-settings` and `retrobox-update` in it. What needs root and a fixed
 place (the polkit action, `sudoers.d`, `/etc/retrobox/retrostation.cfg`, the sessions) only comes with the packages.
 [`component.ini`](component.ini) is how retrobox-core sees this tree (what it needs and provides); the
-packages install it in `/usr/share/retrobox/components/system-settings/`.
+packages install it in `/usr/share/retrobox/components/console-settings/`.
 
-Every push to `main` publishes a rolling **continuous** pre-release, versioned `X.Y.Z.<UTC timestamp>` (above the last release, below the next one), so each build installs over the previous one. To follow it on a device: `retrobox-system-settings prereleases on` ([below](#system-update)). Real releases are published by hand: run the *build* workflow with a tag (`vX.Y[.Z]`).
+Every push to `main` publishes a rolling **continuous** pre-release, versioned `X.Y.Z.<UTC timestamp>` (above the last release, below the next one), so each build installs over the previous one. To follow it on a device: `retrobox-console-settings prereleases on` ([below](#system-update)). Real releases are published by hand: run the *build* workflow with a tag (`vX.Y[.Z]`).
 
 | Package | What it has |
 |---|---|
-| `retrobox-system-settings` | what every console needs: `retrobox-system-settings`, `retrobox-polkit-rule`, the volume keys' `retrobox-volume`, `retrobox-lightdm-config` |
+| `retrobox-console-settings` | what every console needs: `retrobox-console-settings`, `retrobox-polkit-rule`, the volume keys' `retrobox-volume`, `retrobox-lightdm-config` |
 | `retrobox-session-labwc` | the labwc session, `/usr/share/wayland-sessions/retrobox-labwc.desktop`; depends on `lightdm` and `retrobox-greeter`; it sets itself up on install (below) |
 | `retrobox-session-openbox` | the Openbox session, `/usr/share/xsessions/retrobox-openbox.desktop`; depends on `lightdm` and `retrobox-greeter` |
 
@@ -104,19 +104,19 @@ then press **Win+Shift+R** (or `systemctl restart retrobox-session-labwc`).
 
 ## System settings (console mode)
 
-In console mode (`--console`, which the session scripts always pass), EmulationStation is the machine's only screen — it cannot be quit, its *Quit* menu offers restart, suspend and shut down — so its *System settings* offer the machine's **time zone**, **keyboard layout and variant**, **language** and, in *Display settings*, the **main screen and its resolution** ([below](#resolution)), as batocera's do. Retrobox doesn't set those itself: it runs `bin/retrobox-system-settings`, which `install.sh` links in `~/.local/bin` and points `[core] system_settings` at (the package also puts it in `/usr/bin`, where Retrobox finds it too):
+In console mode (`--console`, which the session scripts always pass), EmulationStation is the machine's only screen — it cannot be quit, its *Quit* menu offers restart, suspend and shut down — so its *System settings* offer the machine's **time zone**, **keyboard layout and variant**, **language** and, in *Display settings*, the **main screen and its resolution** ([below](#resolution)), as batocera's do. Retrobox doesn't set those itself: it runs `bin/retrobox-console-settings`, which `install.sh` links in `~/.local/bin` and points `[core] system_settings` at (the package also puts it in `/usr/bin`, where Retrobox finds it too):
 
 ```
-retrobox-system-settings timezone get | set ZONE
-retrobox-system-settings clock get | auto on|off | set DATE TIME
-retrobox-system-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
-retrobox-system-settings locale get | list | set LANGUAGE
-retrobox-system-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | pending | confirm | revert | restart
-retrobox-system-settings update available | pending | run [--allow-prereleases]
-retrobox-system-settings prereleases get | on | off
+retrobox-console-settings timezone get | set ZONE
+retrobox-console-settings clock get | auto on|off | set DATE TIME
+retrobox-console-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
+retrobox-console-settings locale get | list | set LANGUAGE
+retrobox-console-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | pending | confirm | revert | restart
+retrobox-console-settings update available | pending | run [--allow-prereleases]
+retrobox-console-settings prereleases get | on | off
 ```
 
-They are the system's own settings, set with systemd's `timedatectl` and `localectl`, so they end up where the distribution keeps them (`/etc/localtime`; `/etc/default/keyboard` on Debian, which the session reads, and which also sets the text console; `/etc/default/locale` or `/etc/locale.conf`) and are read back from there. The layouts and variants are XKB's (`/usr/share/X11/xkb/rules/evdev.lst`); a new layout keeps the model and options the system had. Debian doesn't let `localed` set the keyboard nor the language (its D-Bus policy, `systemd-localed-read-only.conf`, rejects `SetX11Keyboard` and `SetLocale`), so where there is a `/etc/default/keyboard` or a `/etc/default/locale` the program runs `libexec/retrobox-settings-helper` as root with `pkexec` instead: it only changes `XKBLAYOUT` and `XKBVARIANT` there, to a layout and variant XKB lists, or `LANG`, to a UTF-8 locale the system has. It has its own polkit action, `org.retroboxproject.system-settings.set`, which names a root-owned copy of it: the package's, or the one `install.sh` puts in `/usr/local/libexec/retrobox-system-settings/` (with the action in `/usr/share/polkit-1/actions/`; `--uninstall` removes both). It needs `pkexec` (`apt install pkexec`). A language is a locale's language and territory (`es_ES`), set as `LANG`; `locale list` prints the UTF-8 ones the system has, and `locale set` generates the others first, as `dpkg-reconfigure locales` does: the helper adds the line to `/etc/locale.gen` and runs `locale-gen --keep-existing` (Debian's package `locales`), which takes a while and says what it does. EmulationStation offers all the languages it has a translation for, and shows that in its task screen. A new time zone applies at once; a new keyboard layout or language when the session starts again, which EmulationStation offers. `clock` is the date and the time: `get` says whether they come from the internet (`auto`) or not (`manual`, or `fixed` when the system has no NTP service to take them from), and they can only be `set` in the last two cases. No password is asked: the polkit rule below lets your user do these things. When it can't (no systemd, no rule), EmulationStation shows why.
+They are the system's own settings, set with systemd's `timedatectl` and `localectl`, so they end up where the distribution keeps them (`/etc/localtime`; `/etc/default/keyboard` on Debian, which the session reads, and which also sets the text console; `/etc/default/locale` or `/etc/locale.conf`) and are read back from there. The layouts and variants are XKB's (`/usr/share/X11/xkb/rules/evdev.lst`); a new layout keeps the model and options the system had. Debian doesn't let `localed` set the keyboard nor the language (its D-Bus policy, `systemd-localed-read-only.conf`, rejects `SetX11Keyboard` and `SetLocale`), so where there is a `/etc/default/keyboard` or a `/etc/default/locale` the program runs `libexec/retrobox-settings-helper` as root with `pkexec` instead: it only changes `XKBLAYOUT` and `XKBVARIANT` there, to a layout and variant XKB lists, or `LANG`, to a UTF-8 locale the system has. It has its own polkit action, `org.retroboxproject.console-settings.set`, which names a root-owned copy of it: the package's, or the one `install.sh` puts in `/usr/local/libexec/retrobox-console-settings/` (with the action in `/usr/share/polkit-1/actions/`; `--uninstall` removes both). It needs `pkexec` (`apt install pkexec`). A language is a locale's language and territory (`es_ES`), set as `LANG`; `locale list` prints the UTF-8 ones the system has, and `locale set` generates the others first, as `dpkg-reconfigure locales` does: the helper adds the line to `/etc/locale.gen` and runs `locale-gen --keep-existing` (Debian's package `locales`), which takes a while and says what it does. EmulationStation offers all the languages it has a translation for, and shows that in its task screen. A new time zone applies at once; a new keyboard layout or language when the session starts again, which EmulationStation offers. `clock` is the date and the time: `get` says whether they come from the internet (`auto`) or not (`manual`, or `fixed` when the system has no NTP service to take them from), and they can only be `set` in the last two cases. No password is asked: the polkit rule below lets your user do these things. When it can't (no systemd, no rule), EmulationStation shows why.
 
 ### Configure from your phone (firewall)
 
@@ -145,18 +145,18 @@ retrobox-xdp-dns on | off | status
 Retrobox's own packages come from [its apt repository](https://github.com/RetroboxProject/apt), which this package adds when it is installed (`/etc/apt/sources.list.d/retrobox.sources`, with the key that signs it inside) and takes away when it is removed. The pre-releases, the build of every push, are in another one, which the user puts and takes away:
 
 ```
-retrobox-system-settings prereleases get | on | off
+retrobox-console-settings prereleases get | on | off
 ```
 
 `on` writes `/etc/apt/sources.list.d/retrobox-prereleases.sources` and `off` removes it; there is no other setting. It is what *Allow prereleases* does in EmulationStation, and `retrobox-update --allow-prereleases` turns it on too. With `off` nothing is downgraded: what is installed stays until the next release, which is newer than the pre-releases before it. Both files are written by `retrobox-settings-helper apt-repository`, for the release of the system (`Suites`).
 
 A machine without this package is an ordinary computer, updated the ordinary way: there, retrobox-core's `retrobox --update` only brings Retrobox's own packages, and does nothing in a session of this one.
 
-EmulationStation offers it when `retrobox-system-settings update available` says it can (`retrobox-update` installed, `pkexec`, apt), and shows what `retrobox-system-settings update run` prints in its task screen: that runs the machine's own updater when it has one (nx-debian's `nxd-update`, which runs this one too), else `retrobox-update`, as root through `pkexec`, under its own polkit action (`org.retroboxproject.system-settings.update`, which names the package's `/opt/retrobox/bin/retrobox-update` or `install.sh`'s copy in `/usr/local/libexec/retrobox-system-settings/`), granted by the polkit rule of the package to the `retrobox` group (`/usr/share/polkit-1/rules.d/50-retrobox-console.rules`). In a terminal, `retrobox-update` does the same: it runs itself through `pkexec`. On a console, sudo asks no password for it either: the `retrobox` group's members are in `/etc/sudoers.d/retrobox-nopasswd`, which allows exactly `retrobox-update`. The same polkit rule grants the packages that an emulator needs (`org.retroboxproject.core.packages`, the action of retrobox-core's `retrobox-packages`, which its installers run with `pkexec`: only packages of the distribution's repositories). The session packages put the console's user in the group when it is empty (`libexec/retrobox-console-user`; sudo sees it from the next login); for anybody else, `sudo usermod -aG retrobox USER`. Remove the file to get the password prompt back.
+EmulationStation offers it when `retrobox-console-settings update available` says it can (`retrobox-update` installed, `pkexec`, apt), and shows what `retrobox-console-settings update run` prints in its task screen: that runs the machine's own updater when it has one (nx-debian's `nxd-update`, which runs this one too), else `retrobox-update`, as root through `pkexec`, under its own polkit action (`org.retroboxproject.console-settings.update`, which names the package's `/opt/retrobox/bin/retrobox-update` or `install.sh`'s copy in `/usr/local/libexec/retrobox-console-settings/`), granted by the polkit rule of the package to the `retrobox` group (`/usr/share/polkit-1/rules.d/50-retrobox-console.rules`). In a terminal, `retrobox-update` does the same: it runs itself through `pkexec`. On a console, sudo asks no password for it either: the `retrobox` group's members are in `/etc/sudoers.d/retrobox-nopasswd`, which allows exactly `retrobox-update`. The same polkit rule grants the packages that an emulator needs (`org.retroboxproject.core.packages`, the action of retrobox-core's `retrobox-packages`, which its installers run with `pkexec`: only packages of the distribution's repositories). The session packages put the console's user in the group when it is empty (`libexec/retrobox-console-user`; sudo sees it from the next login); for anybody else, `sudo usermod -aG retrobox USER`. Remove the file to get the password prompt back.
 
 ### sudo's password prompt
 
-The `retrobox-system-settings` package also makes sudo show an asterisk for each character typed at its password prompt (`Defaults pwfeedback`, in `/etc/sudoers.d/retrobox-pwfeedback`): it is typed with a controller or an on-screen keyboard, where nothing on the screen would otherwise say it was taken. It is a configuration file of the package: remove it, or change it, and an upgrade keeps it so.
+The `retrobox-console-settings` package also makes sudo show an asterisk for each character typed at its password prompt (`Defaults pwfeedback`, in `/etc/sudoers.d/retrobox-pwfeedback`): it is typed with a controller or an on-screen keyboard, where nothing on the screen would otherwise say it was taken. It is a configuration file of the package: remove it, or change it, and an upgrade keeps it so.
 
 ## Login and lock screen with LightDM
 
@@ -204,7 +204,7 @@ For a machine with LightDM and no labwc: install `retrobox-session-openbox`. It 
 2. starts Openbox with the first of `~/.config/retrobox/openbox/rc.xml`, `/etc/retrobox/openbox/rc.xml` and this tree's `share/openbox/rc.xml`, which takes the volume keys (`retrobox-volume`), Win+L (`loginctl lock-session`) and the power key (left to logind) so that EmulationStation never sees them, and opens every window fullscreen and without borders, as Batocera does (only normal windows: dialogs, menus and splash screens keep their size; the overlay's windows are not managed by Openbox).
 3. once Openbox is up, hides the mouse cursor (the scripts `mouse-hide-x11` and `mouse-show-x11` in `libexec/` hide and show it, through `mouse-cursor-x11`), then starts the picom compositor (vsync, the overlay's translucency; no config file, so no shadows nor fades) and Retrobox. picom is `libexec/retrobox-picom`, run as the user unit `retrobox-picom.service` (the session hands `DISPLAY` and `XAUTHORITY` to the user manager and restarts it) so that a machine can stop it and start it again, around a suspend for instance; with no unit or no user manager, it runs in the background from the session (`retrobox-picom --daemon`). picom's backend is `[openbox] compositor` in `retrobox.ini`: `glx` (the default), `xrender`, `egl`, or `none` for no compositor; `[openbox] unredirect = yes` adds `--unredir-if-possible`, so a fullscreen game with nothing over it skips the compositor (less work per frame on a weak GPU; its own vsync is then what keeps it from tearing), and picom composites again when the overlay opens. If Retrobox ends, Openbox stays up. Missing `unclutter-xfixes` is reported and left alone: the console runs with the cursor visible.
 
-Its log is `~/.local/state/retrobox/logs/openbox-session.log`. The polkit rule (power off, reboot, time zone, keyboard, language, the settings helper and the system update) is the package's, for the `retrobox` group; `retrobox-polkit-rule USER` prints the same one for a user. Retrobox finds `retrobox-system-settings` in `/usr/bin`.
+Its log is `~/.local/state/retrobox/logs/openbox-session.log`. The polkit rule (power off, reboot, time zone, keyboard, language, the settings helper and the system update) is the package's, for the `retrobox` group; `retrobox-polkit-rule USER` prints the same one for a user. Retrobox finds `retrobox-console-settings` in `/usr/bin`.
 
 ## Session steps
 
@@ -238,18 +238,18 @@ RETROBOX_AUDIO_HDMI_PROFILE=output:hdmi-stereo
 
 ## Resolution
 
-In console mode, EmulationStation's *System settings* offer **VIDEO OUTPUT** (the main screen) and **VIDEO MODE** (its resolution and refresh rate), as batocera's do, in both sessions: the labwc one (`wlr-randr`) and the Openbox one (`xrandr`). They are the front end of `retrobox-system-settings display`, which runs `libexec/retrobox-display`:
+In console mode, EmulationStation's *System settings* offer **VIDEO OUTPUT** (the main screen) and **VIDEO MODE** (its resolution and refresh rate), as batocera's do, in both sessions: the labwc one (`wlr-randr`) and the Openbox one (`xrandr`). They are the front end of `retrobox-console-settings display`, which runs `libexec/retrobox-display`:
 
 ```
-retrobox-system-settings display available            exit 0 if this session's outputs can be read and set
-retrobox-system-settings display outputs              the connected outputs: "<name> <description>"
-retrobox-system-settings display modes [OUTPUT]       its modes: "<WxH@Hz> <description>" (no OUTPUT or auto: the one in use)
-retrobox-system-settings display get                  the choice: "<output> <mode>", auto for either
-retrobox-system-settings display set OUTPUT MODE      puts a new one on screen, on trial (either may be auto); refuses an output or mode that isn't there
-retrobox-system-settings display pending              exit 0 if the choice on screen waits for an answer; prints it
-retrobox-system-settings display confirm              keeps it
-retrobox-system-settings display revert               goes back to the kept one
-retrobox-system-settings display restart              starts the session over
+retrobox-console-settings display available            exit 0 if this session's outputs can be read and set
+retrobox-console-settings display outputs              the connected outputs: "<name> <description>"
+retrobox-console-settings display modes [OUTPUT]       its modes: "<WxH@Hz> <description>" (no OUTPUT or auto: the one in use)
+retrobox-console-settings display get                  the choice: "<output> <mode>", auto for either
+retrobox-console-settings display set OUTPUT MODE      puts a new one on screen, on trial (either may be auto); refuses an output or mode that isn't there
+retrobox-console-settings display pending              exit 0 if the choice on screen waits for an answer; prints it
+retrobox-console-settings display confirm              keeps it
+retrobox-console-settings display revert               goes back to the kept one
+retrobox-console-settings display restart              starts the session over
 ```
 
 **The change is live**: the choice goes to the running session as soon as the menu is left, and EmulationStation's window follows the screen. Openbox resizes its full-screen windows by itself; labwc does it with the maximized ones, so its `rc.xml` maximizes EmulationStation's (a machine with an `rc.xml` of its own needs that rule too). What is left on `auto` goes back to how the session started: `retrobox-display start` writes it down in `$XDG_RUNTIME_DIR/retrobox-display.own` before it applies anything.
@@ -281,7 +281,7 @@ The session log is `~/.local/state/retrobox/logs/labwc-session.log`; the service
 
 ```
 install.sh    the installer: --check, install, --uninstall
-bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-system-settings, retrobox-xdp-dns, retrobox-files
+bin/          retrobox-session-labwc, retrobox-openbox-session, retrobox-console-settings, retrobox-xdp-dns, retrobox-files
 libexec/      display switcher, retrobox-display (main screen and mode), audio jack, mouse-hide, mouse-show, mouse-hide-x11, mouse-show-x11, mouse-cursor-x11,
               retrobox-common.sh (settings, keyboard), retrobox-openbox-autostart, retrobox-session-steps,
               retrobox-polkit-rule, retrobox-console-user, retrobox-settings-helper, retrobox-volume, retrobox-mobile-firewall

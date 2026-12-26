@@ -19,7 +19,7 @@ source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/retrobox-common.sh
 log() { printf 'retrobox-console-user: %s\n' "$*" >&2; }
 
 ((EUID == 0)) || { log "run it as root"; exit 1; }
-entry="$(getent group "${GROUP}")" || { log "there is no ${GROUP} group (package retrobox-system-settings)"; exit 1; }
+entry="$(getent group "${GROUP}")" || { log "there is no ${GROUP} group (package retrobox-console-settings)"; exit 1; }
 [[ -z "${entry##*:}" ]] || exit 0
 
 user="$(console_user)" || {

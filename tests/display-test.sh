@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test of the main screen and resolution (libexec/retrobox-display, `retrobox-system-settings
+# Test of the main screen and resolution (libexec/retrobox-display, `retrobox-console-settings
 # display`): stand-in wlr-randr and xrandr that print what the
 # real ones do and record what they are asked, a throwaway HOME, no compositor, no root.
 #
@@ -78,7 +78,7 @@ echo "openbox $*" >>"$STUB_LOG"
 SH
 chmod +x "${STUBS}"/*
 mkdir -p "${WORK}/proc"
-SETTINGS="${ROOT}/bin/retrobox-system-settings"
+SETTINGS="${ROOT}/bin/retrobox-console-settings"
 DISPLAY_TOOL="${ROOT}/libexec/retrobox-display"
 export PATH="${STUBS}:${PATH}"
 log() { cat "${STUB_LOG}" 2>/dev/null || true; : >"${STUB_LOG}"; }

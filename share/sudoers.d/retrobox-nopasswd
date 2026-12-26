@@ -1,4 +1,4 @@
-# Installed by the retrobox-system-settings package (/etc/sudoers.d): the
+# Installed by the retrobox-console-settings package (/etc/sudoers.d): the
 # members of the retrobox group (the console's user, whose own group it is)
 # update the system without typing the password of sudo, with a controller in
 # hand. Only this command, which belongs to root and which the user cannot edit

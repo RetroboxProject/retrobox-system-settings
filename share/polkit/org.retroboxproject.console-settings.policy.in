@@ -6,12 +6,12 @@
   <vendor>RetroboxProject</vendor>
   <vendor_url>https://github.com/RetroboxProject/retrobox-console-settings</vendor_url>
 
-  <!-- retrobox-settings-helper, run with pkexec by retrobox-system-settings
+  <!-- retrobox-settings-helper, run with pkexec by retrobox-console-settings
        where localed may not set the keyboard and the language (Debian) and
        for Retrobox's pre-releases, and by retrobox-xdp-dns for XDP's DNS over
        TLS (systemd-resolved's drop-in). An administrator's, by default; the console's polkit rule
        gives it to the console's user. -->
-  <action id="org.retroboxproject.system-settings.set">
+  <action id="org.retroboxproject.console-settings.set">
     <description>Set the system's keyboard layout, language, XDP DNS and Retrobox's pre-releases</description>
     <message>Authentication is required to set the system's keyboard layout, language, XDP DNS and Retrobox's pre-releases.</message>
     <defaults>
@@ -22,9 +22,9 @@
     <annotate key="org.freedesktop.policykit.exec.path">@HELPER@</annotate>
   </action>
 
-  <!-- retrobox-update, run with pkexec by retrobox-system-settings update
+  <!-- retrobox-update, run with pkexec by retrobox-console-settings update
        (EmulationStation's updates): the system's update, and Retrobox's. -->
-  <action id="org.retroboxproject.system-settings.update">
+  <action id="org.retroboxproject.console-settings.update">
     <description>Update the system and Retrobox</description>
     <message>Authentication is required to update the system.</message>
     <defaults>

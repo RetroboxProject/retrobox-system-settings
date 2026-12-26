@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# retrobox-system-settings (formerly retrobox-labwc): installer of the labwc gaming session for minimal systems
+# retrobox-console-settings (formerly retrobox-system-settings and retrobox-labwc): installer of the labwc gaming session for minimal systems
 # (Debian netinstall, Arch, ...). It installs no packages: it CHECKS that
 # what the session needs is there and sets up the rest.
 #
@@ -20,14 +20,14 @@
 # lets your user start and stop that service, power off and reboot from any
 # session (so ssh and the systemctl reboot/poweroff sent by EmulationStation
 # need no password), and set the system's time zone and keyboard layout
-# (retrobox-system-settings). Pass --no-system to leave /etc alone, or --no-polkit to
+# (retrobox-console-settings). Pass --no-system to leave /etc alone, or --no-polkit to
 # skip just the rule.
 #
 # It sets up, in your home only:
 #   * ~/.local/share/retrobox-session-labwc    this tree (so the checkout can go)
 #   * ~/.config/retrobox-session-labwc         labwc's config for the session
 #   * ~/.config/retrobox/retrobox.ini.d/50-labwc.ini   the gaming TTY, and
-#     Retrobox's console mode with retrobox-system-settings, which sets the
+#     Retrobox's console mode with retrobox-console-settings, which sets the
 #     time zone, keyboard and language from EmulationStation
 #
 # The keyboard is always the system's (/etc/default/keyboard on Debian,
@@ -161,7 +161,7 @@ readonly TTY_DROPIN="${RETROBOX_CONFIG_DIR}/retrobox.ini.d/50-labwc.ini"
 readonly MANIFEST="${DATA_DIR}/.install-manifest"
 readonly BIN_DIR="${HOME}/.local/bin"
 readonly SESSION_LINK="${BIN_DIR}/retrobox-session-labwc"
-readonly SETTINGS_LINK="${BIN_DIR}/retrobox-system-settings"
+readonly SETTINGS_LINK="${BIN_DIR}/retrobox-console-settings"
 readonly XDP_DNS_LINK="${BIN_DIR}/retrobox-xdp-dns"
 readonly FILES_LINK="${BIN_DIR}/retrobox-files"
 readonly POLKIT_DIR="${RETROBOX_POLKIT_DIR:-/etc/polkit-1/rules.d}"
@@ -169,8 +169,8 @@ readonly POLKIT_DIR="${RETROBOX_POLKIT_DIR:-/etc/polkit-1/rules.d}"
 # are set by retrobox-settings-helper with pkexec: a copy of it root's, and the
 # polkit action that names that copy
 readonly POLKIT_ACTIONS_DIR="${RETROBOX_POLKIT_ACTIONS_DIR:-/usr/share/polkit-1/actions}"
-readonly POLICY_NAME="org.retroboxproject.system-settings.policy"
-readonly SETTINGS_HELPER="${RETROBOX_SETTINGS_HELPER:-/usr/local/libexec/retrobox-system-settings/retrobox-settings-helper}"
+readonly POLICY_NAME="org.retroboxproject.console-settings.policy"
+readonly SETTINGS_HELPER="${RETROBOX_SETTINGS_HELPER:-/usr/local/libexec/retrobox-console-settings/retrobox-settings-helper}"
 # retrobox-update (the system's update, from EmulationStation), next to it
 UPDATER="$(dirname -- "${SETTINGS_HELPER}")/retrobox-update"
 readonly UPDATER
@@ -562,7 +562,7 @@ install_settings_helper() {
   local policy="${POLKIT_ACTIONS_DIR}/${POLICY_NAME}" tmp
   [[ -f "${KEYBOARD_FILE}" || -e "${LOCALE_DEFAULT}" ]] || have apt-get || return 0
   if [[ -f "${policy}" ]] && ! is_ours "${policy}"; then
-    ok "settings helper in place (the retrobox-system-settings package's)"
+    ok "settings helper in place (the retrobox-console-settings package's)"
     return 0
   fi
   if ! have pkexec; then
@@ -585,6 +585,25 @@ install_settings_helper() {
   # Retrobox's apt repository, which retrobox-update takes its packages from
   ! have apt-get || sudo "${SETTINGS_HELPER}" apt-repository releases on || warn "Retrobox's apt repository could not be added."
   SYSTEM_NOTES+="settings_helper=${SETTINGS_HELPER}"$'\n'"polkit_policy=${policy}"$'\n'
+}
+
+# remove_settings_helper HELPER POLICY: what install_settings_helper put there
+remove_settings_helper() {
+  local helper="$1" policy="$2"
+  if [[ -n "${policy}" ]] && is_ours "${policy}"; then
+    info "Removing ${policy} (sudo)..."
+    sudo rm -f -- "${policy}"
+  fi
+  if [[ -n "${helper}" ]] && grep -qs '^# retrobox-settings-helper: ' "${helper}"; then
+    info "Removing ${helper}, retrobox-update next to it and Retrobox's apt repositories (sudo)..."
+    sudo "${helper}" apt-repository releases off || true
+    sudo "${helper}" apt-repository prereleases off || true
+    sudo rm -f -- "${helper}"
+    if grep -qs '^# retrobox-update: ' "$(dirname -- "${helper}")/retrobox-update"; then
+      sudo rm -f -- "$(dirname -- "${helper}")/retrobox-update"
+    fi
+    sudo rmdir --ignore-fail-on-non-empty -- "$(dirname -- "${helper}")" 2>/dev/null || true
+  fi
 }
 
 report_keyboard() {
@@ -692,8 +711,8 @@ labwc_tty = ${TTY}
 # Retrobox is the machine's only screen: the session scripts pass --console
 # to retrobox (EmulationStation can't be quit; QUIT offers restart, suspend
 # or shut down). Its system settings set the machine's time zone, keyboard
-# and language with retrobox-system-settings.
-system_settings = ${DATA_DIR}/bin/retrobox-system-settings
+# and language with retrobox-console-settings.
+system_settings = ${DATA_DIR}/bin/retrobox-console-settings
 INI
 }
 
@@ -789,7 +808,7 @@ migrate_config_dir() {
 }
 
 do_install() {
-  local prev
+  local prev helper
 
   migrate_old_names
   migrate_config_dir
@@ -834,6 +853,10 @@ do_install() {
 
   if ((SYSTEM == 1 && POLKIT == 1)); then
     install_polkit_rule
+    # (another place: the one it had as retrobox-system-settings)
+    helper="$(sed -n 's/^settings_helper=//p' <<<"${PREV_NOTES}")"
+    [[ -z "${helper}" || "${helper}" == "${SETTINGS_HELPER}" ]] ||
+      remove_settings_helper "${helper}" "$(sed -n 's/^polkit_policy=//p' <<<"${PREV_NOTES}")"
     install_settings_helper
   fi
 
@@ -849,8 +872,9 @@ do_install() {
   remove_legacy
 
   mkdir -p -- "${BIN_DIR}"
+  rm -f -- "${BIN_DIR}/retrobox-system-settings" # (its old name)
   ln -sfn -- "${DATA_DIR}/bin/retrobox-session-labwc" "${SESSION_LINK}"
-  ln -sfn -- "${DATA_DIR}/bin/retrobox-system-settings" "${SETTINGS_LINK}"
+  ln -sfn -- "${DATA_DIR}/bin/retrobox-console-settings" "${SETTINGS_LINK}"
   ln -sfn -- "${DATA_DIR}/bin/retrobox-xdp-dns" "${XDP_DNS_LINK}"
   ln -sfn -- "${DATA_DIR}/bin/retrobox-files" "${FILES_LINK}"
   [[ ":${PATH}:" == *":${BIN_DIR}:"* ]] || warn "${BIN_DIR} is not in your PATH (retrobox-session-labwc is linked there)."
@@ -885,20 +909,7 @@ uninstall_system() {
     info "Removing ${rule} (sudo)..."
     is_ours "${rule}" && sudo rm -f -- "${rule}"
   fi
-  if [[ -n "${policy}" ]] && is_ours "${policy}"; then
-    info "Removing ${policy} (sudo)..."
-    sudo rm -f -- "${policy}"
-  fi
-  if [[ -n "${helper}" ]] && grep -qs '^# retrobox-settings-helper: ' "${helper}"; then
-    info "Removing ${helper}, retrobox-update next to it and Retrobox's apt repositories (sudo)..."
-    sudo "${helper}" apt-repository releases off || true
-    sudo "${helper}" apt-repository prereleases off || true
-    sudo rm -f -- "${helper}"
-    if grep -qs '^# retrobox-update: ' "$(dirname -- "${helper}")/retrobox-update"; then
-      sudo rm -f -- "$(dirname -- "${helper}")/retrobox-update"
-    fi
-    sudo rmdir --ignore-fail-on-non-empty -- "$(dirname -- "${helper}")" 2>/dev/null || true
-  fi
+  remove_settings_helper "${helper}" "${policy}"
   if [[ -n "${unit}" ]]; then
     info "Removing ${unit} (sudo)..."
     sudo systemctl disable "${UNIT_NAME}" >/dev/null 2>&1 || true

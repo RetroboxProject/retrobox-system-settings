@@ -88,7 +88,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: retrobox-system-settings-debs
+          name: retrobox-console-settings-debs
           path: |
             dist/*.deb
             dist/*.tar.gz
@@ -107,7 +107,7 @@ jobs:
         with:
           sparse-checkout: .github/scripts
       - uses: actions/download-artifact@v4
-        with: { name: retrobox-system-settings-debs, path: dist }
+        with: { name: retrobox-console-settings-debs, path: dist }
       # Both modes regenerate SHA256SUMS (bare names), which retrobox-update
       # and the installer verify.
       - name: Publish the continuous pre-release
