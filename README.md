@@ -175,10 +175,10 @@ The labwc session runs `retrobox-session-labwc --display-manager`: no gaming TTY
 
 ## The machine's environment and first step
 
-Some machines need something of the labwc session before anything is drawn: the DRM devices wlroots must scan out and render on, the GPU the games use, a panel mounted sideways. Two optional files of `/etc/retrobox/labwc/` say it, for both ways of starting the session (the service and a display manager):
+Some machines need something of the labwc session before anything is drawn. Both ways of starting the session (the service and a display manager) take it from `/etc/retrobox`:
 
-- `environment`: `KEY=VALUE` lines, as labwc's own `environment` file (no quotes, no expansion; `#` starts a comment line), exported by `retrobox-session-labwc` before it starts labwc and Retrobox, so both get them. A line that is not `KEY=VALUE` is skipped and logged.
-- `autostart`: an executable that labwc's autostart runs first, before `retrobox-display` applies the mode, and waits for: the place to turn the output (`wlr-randr --output DSI-1 --transform 90`).
+- `labwc/environment`, for the DRM devices wlroots must scan out and render on and the GPU the games use: `KEY=VALUE` lines, as labwc's own `environment` file (no quotes, no expansion; `#` starts a comment line), exported by `retrobox-session-labwc` before it starts labwc and Retrobox, so both get them. A line that is not `KEY=VALUE` is skipped and logged.
+- a step in `session.d`, for a panel mounted sideways (`wlr-randr --output DSI-1 --transform 90`) or an interface that needs a scale. They run at every start, once labwc is up. An output that goes off and on loses both, so `retrobox-display` writes down how each one is (`~/.config/retrobox/display.turns`) before it changes the screen, and gives it back with the output.
 
 nx-debian's mainline images set both for the Switch.
 

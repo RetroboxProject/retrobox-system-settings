@@ -37,14 +37,14 @@ SH
 cat >"${STUBS}/wlr-randr" <<'SH'
 #!/bin/sh
 if [ $# -gt 0 ]; then echo "wlr-randr $*" >>"$STUB_LOG"; exit 0; fi
-cat <<'OUT'
+cat <<OUT
 eDP-1 "Chimei Innolux Corporation 0x1234 (eDP-1)"
   Enabled: no
   Modes:
     1920x1080 px, 60.000000 Hz (preferred)
     1280x720 px, 60.000000 Hz
 HDMI-A-1 "Samsung Electric Company SAMSUNG (HDMI-A-1)"
-  Enabled: yes
+  Enabled: ${STUB_HDMI:-yes}
   Modes:
     3840x2160 px, 30.000000 Hz
     1920x1080 px, 60.000000 Hz (preferred, current)
@@ -52,15 +52,16 @@ HDMI-A-1 "Samsung Electric Company SAMSUNG (HDMI-A-1)"
     1280x720 px, 60.000000 Hz
   Position: 0,0
 OUT
+[ -z "${STUB_TURNED:-}" ] || printf '  Transform: 90\n  Scale: 1.500000\n' # (the last one, HDMI-A-1)
 SH
 # shellcheck disable=SC2016  # expanded by the stand-in, not here
 printf '#!/bin/sh\necho "wlrctl $*" >>"$STUB_LOG"\n' >"${STUBS}/wlrctl"
 cat >"${STUBS}/xrandr" <<'SH'
 #!/bin/sh
 if [ "$1" != "--query" ]; then echo "xrandr $*" >>"$STUB_LOG"; exit 0; fi
-cat <<'OUT'
+cat <<OUT
 Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 16384 x 16384
-eDP-1 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 344mm x 193mm
+eDP-1 connected ${STUB_EDP-1920x1080+0+0 }(normal left inverted right x axis y axis) 344mm x 193mm
    1920x1080     60.01*+  59.97
    1920x1080i    30.00
    1280x720      60.00
@@ -220,6 +221,13 @@ log >/dev/null
 check "a trial nobody answered (the machine restarted) is dropped at the next start" ":1:none" \
   "$(log):$(grep -c 'never confirmed' "${WORK}/err"):$(pending)"
 
+STUB_TURNED=1 "${SETTINGS}" display set eDP-1 auto 2>/dev/null
+log >/dev/null
+STUB_HDMI=no "${SETTINGS}" display revert 2>/dev/null
+check "a panel mounted sideways comes back turned and scaled as it was" "${OWN_SCREENS} --transform 90 --scale 1.5
+${PARKED}" "$(log)"
+rm -f "${CONF%.conf}.turns"
+
 echo "HDMI-A-1 1280x720@60 0,0" >"${XDG_RUNTIME_DIR}/retrobox-display.own"
 "${SETTINGS}" display set HDMI-A-1 auto 2>/dev/null
 check "auto is the mode the session started with, when another one is on screen" \
@@ -259,6 +267,10 @@ echo "quiet splash" >"${RETROBOX_CMDLINE_FILE}"
 "${SETTINGS}" display revert 2>/dev/null
 check "a trial and the way back: every output where it was, and the primary one" "xrandr --output eDP-1 --mode 1280x720 --rate 60.00 --pos 0x0 --primary --output HDMI-1 --off
 xrandr --output eDP-1 --mode 1920x1080 --rate 60.01 --pos 0x0 --output HDMI-1 --mode 1920x1080 --rate 60.00 --pos 1920x0 --primary" "$(log)"
+STUB_EDP="1920x1080+0+0 left " "${SETTINGS}" display set HDMI-1 auto 2>/dev/null
+log >/dev/null
+STUB_EDP="" "${SETTINGS}" display revert 2>/dev/null
+check "...and turned as it was" "xrandr --output eDP-1 --mode 1920x1080 --rate 60.01 --pos 0x0 --rotate left --output HDMI-1 --mode 1920x1080 --rate 60.00 --pos 1920x0 --primary" "$(log)"
 
 # xrandr is never used in a Wayland session, whatever DISPLAY says (Xwayland's outputs are fake)
 export WAYLAND_DISPLAY=wayland-0

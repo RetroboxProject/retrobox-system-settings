@@ -69,6 +69,9 @@ readonly CONF
 readonly TRYING="${CONF}.trying"
 # the screens as the session started, "<output> <mode> <x>,<y> [primary]": what "auto" goes back to
 readonly OWN="${XDG_RUNTIME_DIR:-$(dirname -- "${CONF}")}/retrobox-display.own"
+# how the outputs were turned and scaled the last time they were on (a panel mounted sideways, by the
+# machine's session step): "<output> <the backend's options>". One that goes off and on loses it
+readonly TURNS="${CONF%/*}/display.turns"
 # how long a choice on trial waits for an answer before it is dropped
 TRIAL_SECS="${RETROBOX_DISPLAY_TRIAL_SECS:-30}"
 [[ "${TRIAL_SECS}" =~ ^[1-9][0-9]*$ ]] || TRIAL_SECS=30
@@ -222,6 +225,37 @@ screens() {
 # mode_on OUTPUT: its mode in the `screens` lines read from the standard input.
 mode_on() { awk -v want="$1" '$1 == want { print $2; exit }'; }
 
+# The lines of TURNS of the outputs that are on, with no options for one that is as it comes.
+turns() {
+  case "$(backend)" in
+  wlr)
+    wlr-randr | awk '
+      function flush() { if (on) print name (turn ~ /^(normal)?$/ ? "" : " --transform " turn) (scale == 1 ? "" : " --scale " scale) }
+      /^[^[:space:]]/ { flush(); name = $1; on = 0; turn = ""; scale = 1; next }
+      $1 == "Enabled:" { on = ($2 == "yes") }
+      $1 == "Transform:" { turn = $2 }
+      $1 == "Scale:" { scale = $2 + 0 }
+      END { flush() }'
+    ;;
+  x11)
+    # HDMI-1 connected primary 1280x720+0+0 left (normal left ...): nothing before the parenthesis when it is not turned
+    xrandr --query | awk '$2 == "connected" {
+      for (i = 3; i <= NF; i++) if ($i ~ /^[0-9]+x[0-9]+\+/) { print $1 ($(i + 1) ~ /^(left|right|inverted)$/ ? " --rotate " $(i + 1) : ""); break } }'
+    ;;
+  *) return 1 ;;
+  esac
+}
+
+# The outputs that are on now go before what was known of them; the others stay as they were.
+save_turns() {
+  local lines
+  lines="$({ turns && cat -- "${TURNS}" 2>/dev/null; } | awk '!seen[$1]++')" || true
+  printf '%s\n' "${lines}" >"${TURNS}"
+}
+
+# turn_of OUTPUT: its options, one per line.
+turn_of() { [[ ! -r "${TURNS}" ]] || awk -v want="$1" '$1 == want { for (i = 2; i <= NF; i++) print $i }' "${TURNS}"; }
+
 save_own() { screens >"${OWN}" || rm -f -- "${OWN}"; }
 
 # Whether the mode in $1 is one of the output in $2's.
@@ -338,6 +372,7 @@ cmd_revert() {
 # switch_to FILE: puts the running session on the choice in FILE. labwc's pointer is parked again:
 # the corner it was in is the middle of a bigger mode.
 switch_to() {
+  save_turns
   cmd_apply "$1" live >&2 || return 1
   [[ "$(backend)" != wlr ]] || "$(dirname -- "${SELF}")/mouse-hide" >/dev/null 2>&1 || true
 }
@@ -345,7 +380,7 @@ switch_to() {
 # The running session as it started: its outputs, their modes and places; the others off.
 restore_own() {
   local out mode pos primary any=0
-  local -a args=()
+  local -a args=() turn
   while IFS= read -r out; do
     mode="" primary=""
     [[ ! -e "${OWN}" ]] || read -r _ mode pos primary < <(awk -v want="${out}" '$1 == want' "${OWN}") || true
@@ -355,11 +390,13 @@ restore_own() {
       continue
     fi
     any=1
+    mapfile -t turn < <(turn_of "${out}")
     if [[ "$(backend)" == wlr ]]; then
       args+=(--on --pos "${pos}" --mode "${mode}Hz")
     else
       args+=(--mode "${mode%@*}" --rate "${mode#*@}" --pos "${pos/,/x}" ${primary:+--primary})
     fi
+    args+=("${turn[@]}")
   done < <(list_outputs | awk '{ print $1 }')
   ((any == 1)) || return 0 # none of them is connected any more: what is on stays
 
@@ -370,7 +407,8 @@ restore_own() {
 # mode or "auto"), for the backend; ${3} is "only" to turn the others off.
 apply_output() {
   local out="$1" mode="$2" only="$3" other size rate cmdline own
-  local -a args=()
+  local -a args=() turn
+  mapfile -t turn < <(turn_of "${out}")
   if [[ "${mode}" == auto && -e "${OWN}" ]]; then
     # the mode the session started with, if another one was put on it since
     own="$(mode_on "${out}" <"${OWN}")"
@@ -395,6 +433,7 @@ apply_output() {
     else
       args+=(--mode "${mode}")
     fi
+    args+=("${turn[@]}")
     if [[ "${only}" == only ]]; then
       while IFS= read -r other; do
         [[ "${other}" == "${out}" ]] || args+=(--output "${other}" --off)
@@ -415,7 +454,7 @@ apply_output() {
         args+=(--rate "${rate}")
       fi
     fi
-    args+=(--pos 0x0)
+    args+=(--pos 0x0 "${turn[@]}")
     if [[ "${only}" == only ]]; then
       args+=(--primary)
       while IFS= read -r other; do
