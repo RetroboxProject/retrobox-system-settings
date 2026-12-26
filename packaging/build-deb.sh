@@ -167,7 +167,7 @@ SCRIPT
 # sudo, polkit and what retrobox-update runs are not optional: with a controller in hand there is no way around them
 control "${stage}" retrobox-system-settings \
   "bash, systemd, sudo, polkitd, pkexec, curl, jq, thunar, iptables | ufw | firewalld" \
-  "retrobox-core, xkb-data, tzdata, wireplumber | pulseaudio-utils" \
+  "retrobox-core, locales, xkb-data, tzdata, wireplumber | pulseaudio-utils" \
   "Retrobox as the machine's only interface: common part" \
   "What every Retrobox console needs, whichever its session:" \
   "retrobox-system-settings, which sets the system's time zone and keyboard" \

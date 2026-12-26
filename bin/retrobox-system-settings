@@ -53,9 +53,10 @@
 # available says (exit status 0) whether this session can read and set its
 # outputs. No root is involved.
 #
-# A language is a locale's language and territory (es_ES), from the locales
-# the system has (localectl list-locales: on Debian, the ones generated from
-# /etc/locale.gen); only UTF-8 ones are offered, and set as LANG.
+# A language is a locale's language and territory (es_ES), set as LANG in
+# UTF-8. list prints the ones the system has (localectl list-locales: on
+# Debian, the ones generated from /etc/locale.gen); set generates it first when
+# it is not one of them, which takes a while: what locale-gen says is printed.
 #
 # get prints the value (keyboard: "<layout> <variant>", "none" for no
 # variant; locale: the language, en_US when none is set); the lists print
@@ -108,15 +109,37 @@ change() {
 
 # helper WHAT ARGS...: retrobox-settings-helper, as root (pkexec), for Debian's
 # keyboard and language, which localed may not set
+helper_path() {
+  local path
+  for path in ${SETTINGS_HELPERS}; do
+    [[ ! -x "${path}" ]] || {
+      printf '%s\n' "${path}"
+      return 0
+    }
+  done
+  echo "Error: retrobox-settings-helper is not installed (install.sh, or the retrobox-system-settings package)"
+  return 1
+}
+
 helper() {
   local what="$1" path
   shift
-  for path in ${SETTINGS_HELPERS}; do
-    [[ -x "${path}" ]] && break
-    path=""
-  done
-  [[ -n "${path}" ]] || fail "cannot change ${what}: retrobox-settings-helper is not installed (install.sh, or the retrobox-system-settings package)"
+  path="$(helper_path)" || fail "cannot change ${what}: ${path#Error: }"
   change "${what}" pkexec --disable-internal-agent "${path}" "$@"
+}
+
+# as_root WHAT PROGRAM [ARG...]: runs it as root with all that it prints on
+# view, for what takes a while.
+as_root() {
+  local what="$1" status=0
+  shift
+  have pkexec || fail "${what} is not possible: pkexec is not installed"
+  pkexec --disable-internal-agent "$@" || status=$?
+  case "${status}" in
+  0) ;;
+  126 | 127) fail "${what} is not authorized (is the polkit rule of retrobox-polkit-rule in place?)" ;;
+  *) echo "Error: ${what} failed (status ${status})"; exit "${status}" ;;
+  esac
 }
 
 ## Time zone ------------------------------------------------------------------
@@ -274,7 +297,7 @@ locale_available() {
 locale_get() {
   local lang="" file
   if have localectl; then
-    lang="$(localectl status 2>/dev/null | sed -n 's/^[[:space:]]*System Locale:.*LANG=\([^[:space:]]*\).*/\1/p' | head -n 1)"
+    lang="$(localectl status 2>/dev/null | sed -n 's/^[[:space:]]*System Locale:.*LANG=\([^[:space:]]*\).*/\1/p' | head -n 1)" || true
   fi
   if [[ -z "${lang}" ]]; then
     for file in ${LOCALE_FILES}; do
@@ -288,11 +311,19 @@ locale_get() {
   printf '%s\n' "${lang}"
 }
 
+# locale_name LANGUAGE: the system's UTF-8 locale of it, or nothing
+locale_name() { locale_available | awk -v code="$1" '$1 == code { print $2; exit }'; }
+
 locale_set() {
-  local code="$1" name
+  local code="$1" name path
   [[ "${code}" =~ ^[a-z][a-z][a-z]?_[A-Z][A-Z]$ ]] || fail "unknown language '${code}'"
-  name="$(locale_available | awk -v code="${code}" '$1 == code { print $2; exit }')"
-  [[ -n "${name}" ]] || fail "the system has no locale for '${code}' (Debian: add ${code}.UTF-8 to /etc/locale.gen and run locale-gen)"
+  name="$(locale_name "${code}")"
+  if [[ -z "${name}" ]]; then
+    path="$(helper_path)" || fail "the system has no locale for '${code}': ${path#Error: }"
+    as_root "generating the locale" "${path}" locale-gen "${code}"
+    name="$(locale_name "${code}")"
+    [[ -n "${name}" ]] || fail "the system has no locale for '${code}'"
+  fi
   # Debian: /etc/default/locale, which localed may not set (SetLocale rejected)
   if [[ -e "${LOCALE_DEFAULT}" ]]; then
     helper "the language" locale "${code}"
@@ -321,15 +352,9 @@ update_available() {
 
 # Its output as it goes (the overlay shows it); its exit status.
 update_run() {
-  local path status=0
+  local path
   path="$(updater)" || fail "cannot update: retrobox-update is not installed (the retrobox-system-settings package, or install.sh)"
-  have pkexec || fail "cannot update: pkexec is not installed"
-  pkexec --disable-internal-agent "${path}" "$@" || status=$?
-  case "${status}" in
-  0) ;;
-  126 | 127) fail "cannot update: not authorized (is the polkit rule of retrobox-polkit-rule in place?)" ;;
-  *) echo "Error: the update failed (status ${status})"; exit "${status}" ;;
-  esac
+  as_root "the update" "${path}" "$@"
 }
 
 ## Display --------------------------------------------------------------------

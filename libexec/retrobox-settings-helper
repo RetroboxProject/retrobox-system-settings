@@ -6,6 +6,7 @@
 #
 #   retrobox-settings-helper keyboard LAYOUT [VARIANT]
 #   retrobox-settings-helper locale LANGUAGE
+#   retrobox-settings-helper locale-gen LANGUAGE
 #   retrobox-settings-helper xdp-dns on|off
 #
 # Debian doesn't let systemd-localed change them (its D-Bus policy,
@@ -20,6 +21,10 @@
 # /usr/share/X11/xkb/rules/evdev.lst) or a UTF-8 locale the system has
 # (locale -a), so nothing else in those files can change.
 #
+# locale-gen adds the language to the locales the system has: its line of
+# glibc's list (/usr/share/i18n/SUPPORTED) goes into /etc/locale.gen, and
+# locale-gen makes what is missing. It is what dpkg-reconfigure locales does.
+#
 # xdp-dns writes (on) or removes (off) systemd-resolved's drop-in
 # 26-putotebas.conf — XDP's global servers, DNS over TLS — and restarts
 # systemd-resolved so it takes effect. The file's content is fixed here:
@@ -30,6 +35,8 @@ set -euo pipefail
 
 KEYBOARD_FILE="${RETROBOX_KEYBOARD_FILE:-/etc/default/keyboard}"
 LOCALE_FILE="${RETROBOX_LOCALE_FILE:-/etc/default/locale}"
+LOCALE_GEN_FILE="${RETROBOX_LOCALE_GEN:-/etc/locale.gen}"
+SUPPORTED_LOCALES="${RETROBOX_SUPPORTED_LOCALES:-/usr/share/i18n/SUPPORTED}"
 XKB_RULES="${RETROBOX_XKB_RULES:-/usr/share/X11/xkb/rules/evdev.lst}"
 RESOLVED_DROPIN="${RETROBOX_RESOLVED_DROPIN:-/etc/systemd/resolved.conf.d/26-putotebas.conf}"
 
@@ -111,6 +118,19 @@ locale_() {
   write_keys "${LOCALE_FILE}" LANG "${name}"
 }
 
+locale_gen() {
+  local code="$1" line
+  [[ "${code}" =~ ^[a-z][a-z][a-z]?_[A-Z][A-Z]$ ]] || fail "unknown language '${code}'"
+  if [[ ! -w "${LOCALE_GEN_FILE}" || ! -r "${SUPPORTED_LOCALES}" ]] || ! command -v locale-gen >/dev/null 2>&1; then
+    fail "locales cannot be generated here (Debian: install the package locales)"
+  fi
+  line="$(grep -m 1 -Ex "${code}(\.UTF-8)? UTF-8" "${SUPPORTED_LOCALES}")" || fail "unknown language '${code}'"
+  # its line is there, commented out, until somebody wants it
+  sed -i "s|^#[[:space:]]*${line//./\\.}[[:space:]]*\$|${line}|" "${LOCALE_GEN_FILE}"
+  grep -qxF -- "${line}" "${LOCALE_GEN_FILE}" || printf '%s\n' "${line}" >>"${LOCALE_GEN_FILE}"
+  locale-gen --keep-existing || fail "locale-gen failed"
+}
+
 # XDP's DNS over TLS: the drop-in written whole (never half a file) or removed,
 # and systemd-resolved restarted (not when testing with RETROBOX_RESOLVED_DROPIN,
 # where there is no service to restart)
@@ -148,8 +168,9 @@ main() {
   case "${1:-} $#" in
   "keyboard 2" | "keyboard 3") keyboard "$2" "${3:-}" ;;
   "locale 2") locale_ "$2" ;;
+  "locale-gen 2") locale_gen "$2" ;;
   "xdp-dns 2") xdp_dns "$2" ;;
-  *) fail "usage: retrobox-settings-helper keyboard LAYOUT [VARIANT] | locale LANGUAGE | xdp-dns on|off" ;;
+  *) fail "usage: retrobox-settings-helper keyboard LAYOUT [VARIANT] | locale LANGUAGE | locale-gen LANGUAGE | xdp-dns on|off" ;;
   esac
 }
 

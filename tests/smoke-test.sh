@@ -563,7 +563,8 @@ out="$(DENY=1 KBFILE="${SYS}/none" settings keyboard set us)" && fail "a refusal
 [[ "$(LOCALES="${SYS}/none" settings locale get)" == "en_US" ]] || fail "locale get without a locale"
 settings locale set es_ES || fail "locale set"
 grep -qx 'localectl --no-ask-password set-locale LANG=es_ES.utf8' "${SYS}/log" || fail "set-locale wrong: $(cat "${SYS}/log")"
-[[ "$(settings locale set de_DE)" == "Error: the system has no locale for 'de_DE'"* ]] || fail "missing locale accepted"
+out="$(HELPERS="${SYS}/none" settings locale set de_DE)" && fail "a missing locale set with no helper to generate it"
+[[ "${out}" == "Error: the system has no locale for 'de_DE': retrobox-settings-helper is not installed"* ]] || fail "missing locale not explained: ${out}"
 [[ "$(settings locale set ../x)" == "Error: unknown language '../x'" ]] || fail "bad language accepted"
 # Debian (there is a /etc/default/locale, here a link): the helper, through pkexec
 printf '#!/bin/sh\nprintf "C.utf8\\nen_US.utf8\\nes_ES.utf8\\n"\n' >"${SYS}/bin/locale"
@@ -575,6 +576,34 @@ grep -qx "pkexec --disable-internal-agent ${ROOT}/libexec/retrobox-settings-help
 [[ -L "${SYS}/default-locale" ]] && grep -qx 'LANG="es_ES.UTF-8"' "${SYS}/locale.conf" || fail "locale file: $(cat "${SYS}/locale.conf")"
 out="$(PATH="${SYS}/bin:${PATH}" RETROBOX_LOCALE_FILE="${SYS}/default-locale" "${ROOT}/libexec/retrobox-settings-helper" locale de_DE)" && fail "the helper takes a missing locale"
 [[ "${out}" == "Error: the system has no locale for 'de_DE'"* ]] || fail "missing locale not explained: ${out}"
+# a language the system does not have: its locale is generated first
+printf 'de_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\npt_PT.UTF-8 UTF-8\n' >"${SYS}/SUPPORTED"
+printf '# de_DE.UTF-8 UTF-8\n# de_DE ISO-8859-1\nes_ES.UTF-8 UTF-8\n' >"${SYS}/locale.gen"
+cat >"${SYS}/bin/locale" <<'SH'
+#!/bin/sh
+printf 'C.utf8\nes_ES.utf8\n'
+sed 's/UTF-8$/utf8/' "$SYS_LOG.locales" 2>/dev/null
+SH
+cat >"${SYS}/bin/localectl" <<'SH'
+#!/bin/sh
+exit 1
+SH
+cat >"${SYS}/bin/locale-gen" <<'SH'
+#!/bin/sh
+echo "locale-gen $*" >>"$SYS_LOG"
+echo "Generating locales"
+sed -n 's/^\([a-z]*_[A-Z]*\.UTF-8\) UTF-8$/\1/p' "$RETROBOX_LOCALE_GEN" >"$SYS_LOG.locales"
+SH
+chmod +x "${SYS}/bin/"*
+export RETROBOX_LOCALE_GEN="${SYS}/locale.gen" RETROBOX_SUPPORTED_LOCALES="${SYS}/SUPPORTED"
+[[ "$(LOCALE_DEFAULT="${SYS}/default-locale" settings locale set de_DE)" == "Generating locales" ]] || fail "locale set does not show what locale-gen says"
+grep -qx 'locale-gen --keep-existing' "${SYS}/log" && grep -qx 'LANG="de_DE.UTF-8"' "${SYS}/locale.conf" || fail "the locale was not generated and set"
+[[ "$(cat "${SYS}/locale.gen")" == $'de_DE.UTF-8 UTF-8\n# de_DE ISO-8859-1\nes_ES.UTF-8 UTF-8' ]] || fail "locale.gen: $(cat "${SYS}/locale.gen")"
+LOCALE_DEFAULT="${SYS}/default-locale" settings locale set pt_PT >/dev/null && [[ "$(tail -n 1 "${SYS}/locale.gen")" == "pt_PT.UTF-8 UTF-8" ]] || fail "a line that is not in locale.gen is not added"
+out="$(settings locale set xx_XX)" && fail "an unknown language must fail"
+[[ "${out}" == "Error: unknown language 'xx_XX'"* ]] || fail "unknown language: ${out}"
+unset RETROBOX_LOCALE_GEN RETROBOX_SUPPORTED_LOCALES
+pass "a language the system does not have is generated first (locale.gen, locale-gen)"
 pass "retrobox-system-settings reads and sets the system's time zone, keyboard (Debian's file or localed) and language, and says why it can't"
 
 # --- 12b. retrobox-xdp-dns: XDP's DNS over TLS on, off and status ---------------------------
