@@ -6,7 +6,7 @@
 #   retrobox-console-settings clock get | auto on|off | set DATE TIME
 #   retrobox-console-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
 #   retrobox-console-settings locale get | list | set LANGUAGE
-#   retrobox-console-settings update available | pending | run [--allow-prereleases]
+#   retrobox-console-settings update available | pending [--refresh] | run [--allow-prereleases]
 #   retrobox-console-settings prereleases get | on | off
 #   retrobox-console-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
 #   retrobox-console-settings display pending | confirm | revert
@@ -372,7 +372,7 @@ update_run() {
 update_pending() {
   local path
   path="$(updater)" || fail "retrobox-update is not installed"
-  as_root "look for updates" "${path}" --pending
+  as_root "look for updates" "${path}" --pending "$@"
 }
 
 ## Pre-releases ---------------------------------------------------------------
@@ -432,7 +432,10 @@ case "${1:-} ${2:-}" in
 "locale list") locale_available ;;
 "locale set") [[ $# -eq 3 ]] || usage 2; locale_set "$3" ;;
 "update available") [[ $# -eq 2 ]] || usage 2; update_available ;;
-"update pending") [[ $# -eq 2 ]] || usage 2; update_pending ;;
+"update pending")
+  [[ $# -eq 2 || ($# -eq 3 && "$3" == --refresh) ]] || usage 2
+  update_pending "${@:3}"
+  ;;
 "update run")
   [[ $# -eq 2 || ($# -eq 3 && "$3" == --allow-prereleases) ]] || usage 2
   update_run "${@:3}"

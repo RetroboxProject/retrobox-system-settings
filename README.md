@@ -112,7 +112,7 @@ retrobox-console-settings clock get | auto on|off | set DATE TIME
 retrobox-console-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
 retrobox-console-settings locale get | list | set LANGUAGE
 retrobox-console-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | pending | confirm | revert | restart
-retrobox-console-settings update available | pending | run [--allow-prereleases]
+retrobox-console-settings update available | pending [--refresh] | run [--allow-prereleases]
 retrobox-console-settings prereleases get | on | off
 ```
 
@@ -140,7 +140,7 @@ retrobox-xdp-dns on | off | status
 
 ## System update
 
-`retrobox-update` updates a Debian that runs Retrobox as its only interface, in one go: `apt-get update` and `dist-upgrade` (configuration files changed by hand are kept), then `flatpak update` (the apps of the system and the ones of the user who runs it), then `apt-get autoremove --purge` and `apt-get clean`. `--pending` changes nothing: it prints how many packages of the system would be updated and the channel they come from, as `sources.list` names it (`Debian trixie 12`), and the ones of Flatpak (`Flatpak flathub 3`), which is what EmulationStation tells about at its start. Sleep and shutdown are held off while it runs.
+`retrobox-update` updates a Debian that runs Retrobox as its only interface, in one go: `apt-get update` and `dist-upgrade` (configuration files changed by hand are kept), then `flatpak update` (the apps of the system and the ones of the user who runs it), then `apt-get autoremove --purge` and `apt-get clean`. `--pending` changes nothing: it prints the packages of Retrobox that would be updated (`retrobox-core 0.10 > 0.11`), how many of the system and the channel they come from, as `sources.list` names it (`Debian trixie 12`), and the ones of Flatpak (`Flatpak flathub 3`), which is what EmulationStation tells about at its start. Sleep and shutdown are held off while it runs.
 
 Retrobox's own packages come from [its apt repository](https://github.com/RetroboxProject/apt), which this package adds when it is installed (`/etc/apt/sources.list.d/retrobox.sources`, with the key that signs it inside) and takes away when it is removed. The pre-releases, the build of every push, are in another one, which the user puts and takes away:
 

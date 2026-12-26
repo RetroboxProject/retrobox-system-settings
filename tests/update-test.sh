@@ -39,14 +39,16 @@ cat >"${WORK}/apt/apt-get" <<SH
 echo "apt-get \$*" >>"${WORK}/apt.log"
 case "\$*" in
 *indextargets*) printf '%s\n' "Debian trixie-security" "RetroX stable" "Debian trixie" "Debian trixie-updates" ;;
-*dist-upgrade*) printf '%s\n' "Reading package lists..." "Inst a [1] (2 Debian:13 [arm64])" "Inst b (1 Debian:13 [all])" "Conf a (2)" ;;
+*dist-upgrade*) printf '%s\n' "Reading package lists..." "Inst a [1] (2 Debian:13 [arm64])" "Inst b (1 Debian:13 [all])" "Inst retrobox-core [0.10] (0.11 Retrobox:trixie [all])" "Conf a (2)" ;;
 esac
 SH
 chmod +x "${WORK}/apt/apt-get"
-pending() { PATH="${WORK}/apt:${PATH}" RETROBOX_UPDATE_STATE_DIR="${WORK}/pending" "${UPDATE}" --pending; }
-[[ "$(pending)" == "Debian trixie 2" && "$(pending)" == "Debian trixie 2" ]] || fail "pending: $(pending)"
+pending() { PATH="${WORK}/apt:${PATH}" RETROBOX_UPDATE_STATE_DIR="${WORK}/pending" "${UPDATE}" --pending "$@"; }
+[[ "$(pending)" == $'retrobox-core 0.10 > 0.11\nDebian trixie 2' && "$(pending)" == *"Debian trixie 2" ]] || fail "pending: $(pending)"
 [[ "$(grep -c 'apt-get -qq update' "${WORK}/apt.log")" == 1 ]] || fail "the lists are read more than once a day: $(cat "${WORK}/apt.log")"
-pass "--pending says the system's channel and how many of its packages have a newer version"
+pending --refresh >/dev/null
+[[ "$(grep -c 'apt-get -qq update' "${WORK}/apt.log")" == 2 ]] || fail "--refresh does not read the lists: $(cat "${WORK}/apt.log")"
+pass "--pending says Retrobox's packages with a newer version, the system's channel and how many of the others have one"
 # (and Flatpak's, of the system and of who asks)
 chmod 755 "${WORK}"
 cat >"${WORK}/apt/flatpak" <<'SH'
@@ -55,10 +57,10 @@ echo "$(id -nu) ${HOME} $*" >&2
 case "$*" in *--system*) echo flathub; echo flathub ;; *) echo flathub; echo beta ;; esac
 SH
 chmod +x "${WORK}/apt/flatpak"
-[[ "$(HOME=/root PKEXEC_UID=65534 pending 2>"${WORK}/flatpak.log")" == $'Debian trixie 2\nFlatpak beta 1\nFlatpak flathub 3' ]] || fail "pending with Flatpak: $(PKEXEC_UID=65534 pending 2>&1)"
+[[ "$(HOME=/root PKEXEC_UID=65534 pending 2>"${WORK}/flatpak.log")" == $'retrobox-core 0.10 > 0.11\nDebian trixie 2\nFlatpak beta 1\nFlatpak flathub 3' ]] || fail "pending with Flatpak: $(PKEXEC_UID=65534 pending 2>&1)"
 [[ "$(cat "${WORK}/flatpak.log")" == "root /root remote-ls --system --updates --columns=origin"$'\n'"nobody $(getent passwd 65534 | cut -d: -f6) remote-ls --user --updates --columns=origin" ]] ||
   fail "flatpak: $(cat "${WORK}/flatpak.log")"
-[[ "$(pending 2>/dev/null)" == $'Debian trixie 2\nFlatpak flathub 2' ]] || fail "root has no apps of its own: $(pending 2>&1)"
+[[ "$(pending 2>/dev/null)" == $'retrobox-core 0.10 > 0.11\nDebian trixie 2\nFlatpak flathub 2' ]] || fail "root has no apps of its own: $(pending 2>&1)"
 pass "...and those of Flatpak, with the ones of the user who asks"
 rm "${WORK}/apt/flatpak"
 

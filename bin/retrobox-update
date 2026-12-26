@@ -3,7 +3,7 @@
 # (Retrobox's console), in one go:
 #
 #   retrobox-update [--allow-prereleases] [--no-recommends]
-#   retrobox-update --pending
+#   retrobox-update --pending [--refresh]
 #
 #   1. apt-get update and apt-get dist-upgrade: Debian's packages, and
 #      Retrobox's, which come from its own apt repository (the .sources of
@@ -16,10 +16,12 @@
 # retrobox-console-settings prereleases on does (which also says how to take it
 # away); --no-recommends installs no Recommends (a system built without them).
 #
-# --pending changes nothing: it says how many packages of the system would be
-# updated, in a line for each place they come from, with its channel: "Debian
-# trixie 12", as sources.list names it (trixie, stable, testing, sid...), and
-# "Flatpak flathub 3", if there are any. apt's lists are read again once a day.
+# --pending changes nothing: it says what would be updated. Retrobox's packages
+# one by one, "retrobox-core 0.10 > 0.11", and how many of the others, in a line
+# for each place they come from, with its channel: "Debian trixie 12", as
+# sources.list names it (trixie, stable, testing, sid...), and "Flatpak flathub
+# 3", if there are any. apt's lists are read again once a day, or now with
+# --refresh.
 #
 # Runs itself through pkexec when it is not root (its own polkit action: see
 # retrobox-console-settings). Sleep, shutdown
@@ -35,6 +37,7 @@ PRERELEASES=0
 RECOMMENDS=1
 ESCALATED=0
 PENDING=0
+REFRESH=0
 STATE_DIR="${RETROBOX_UPDATE_STATE_DIR:-/var/lib/retrobox-update}"
 # next to it, in the package's tree and in install.sh's copy
 HELPER="${SELF_DIR}/../libexec/retrobox-settings-helper"
@@ -60,6 +63,7 @@ while [[ $# -gt 0 ]]; do
         --no-recommends) RECOMMENDS=0; shift ;;
         --escalated) ESCALATED=1; shift ;;
         --pending) PENDING=1; shift ;;
+        --refresh) REFRESH=1; shift ;;
         -h | --help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -91,7 +95,7 @@ flatpaks() {
 }
 
 if [[ "${PENDING}" -eq 1 ]]; then
-    if [[ -z "$(find "${STATE_DIR}/lists" -mmin -1440 2> /dev/null)" ]] && apt-get -qq update >&2; then
+    if [[ "${REFRESH}" -eq 1 || -z "$(find "${STATE_DIR}/lists" -mmin -1440 2> /dev/null)" ]] && apt-get -qq update >&2; then
         mkdir -p "${STATE_DIR}"
         touch "${STATE_DIR}/lists"
     fi
@@ -100,7 +104,11 @@ if [[ "${PENDING}" -eq 1 ]]; then
     source="$(apt-get indextargets --format '$(ORIGIN) $(RELEASE)' 'Created-By: Packages' |
         awk 'NF == 2 && ($1 == "Debian" || $1 == "Ubuntu") && $2 !~ /[-\/]/ { print; exit }')"
     [[ -n "${source}" ]] || die "the system's archive is not in sources.list"
-    printf '%s %s\n' "${source}" "$(apt-get -s dist-upgrade | grep -c '^Inst ' || true)"
+    # Inst PACKAGE [INSTALLED] (NEW ORIGIN:SUITE [ARCHITECTURE])
+    apt-get -s dist-upgrade | awk -v source="${source}" '
+        /^Inst / && / Retrobox:/ && $3 ~ /^\[/ { print $2, substr($3, 2, length($3) - 2), ">", substr($4, 2); next }
+        /^Inst / { others++ }
+        END { print source, others + 0 }'
     { flatpaks remote-ls --updates --columns=origin || true; } | sort | uniq -c | awk '{ print "Flatpak", $2, $1 }'
     exit 0
 fi
