@@ -1,6 +1,6 @@
 [Unit]
 Description=Retrobox compositor (picom)
-Documentation=https://github.com/RetroboxProject/retrobox-system-settings
+Documentation=https://github.com/RetroboxProject/retrobox-console-settings
 
 # Started by retrobox-openbox-autostart once Openbox is up, with DISPLAY and
 # XAUTHORITY of the session in the user manager's environment. A unit, not a

@@ -33,7 +33,7 @@ VERSION="${VERSION#v}"
 OUT="${2:-${ROOT}/dist}"
 [[ "${VERSION}" =~ ^[0-9][0-9A-Za-z.+~-]*$ ]] || { echo "build-deb: bad version '${VERSION}'" >&2; exit 1; }
 readonly RETROBOX_PATH="opt/retrobox"
-readonly HOMEPAGE="https://github.com/RetroboxProject/retrobox-system-settings"
+readonly HOMEPAGE="https://github.com/RetroboxProject/retrobox-console-settings"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT

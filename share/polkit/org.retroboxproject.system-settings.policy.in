@@ -4,7 +4,7 @@
 <!-- @MARK@ -->
 <policyconfig>
   <vendor>RetroboxProject</vendor>
-  <vendor_url>https://github.com/RetroboxProject/retrobox-system-settings</vendor_url>
+  <vendor_url>https://github.com/RetroboxProject/retrobox-console-settings</vendor_url>
 
   <!-- retrobox-settings-helper, run with pkexec by retrobox-system-settings
        where localed may not set the keyboard and the language (Debian) and

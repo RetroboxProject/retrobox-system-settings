@@ -73,7 +73,7 @@ labwc_on_quit = poweroff   # what a normal quit of Retrobox does: poweroff or sh
 For a minimal system with no LightDM, nothing but the user's own installer sets labwc up on a TTY. It checks what the system must already have (`./install.sh --check --tty N`) and sets up your home plus one systemd service and one polkit rule through `sudo`:
 
 ```bash
-git clone https://github.com/RetroboxProject/retrobox-system-settings && cd retrobox-system-settings
+git clone https://github.com/RetroboxProject/retrobox-console-settings && cd retrobox-console-settings
 ./install.sh --tty 1        # --check --tty 1 only checks; --force installs even if a check fails
 systemctl stop retrobox-session-labwc      # the TTY gets its login prompt back; start / restart likewise (ssh too)
 ```
