@@ -12,13 +12,13 @@ for tool in curl jq dpkg-deb python3 apt-get; do
   command -v "${tool}" >/dev/null 2>&1 || { echo "skipped: no ${tool}"; exit 0; }
 done
 
-# retrobox-update runs itself through sudo when it is not root, and sudo drops
+# retrobox-update runs itself through pkexec when it is not root, and that drops
 # the environment that points it at the fake GitHub API: it would update the
 # real system. So the whole test runs as root, with the caller's PATH and no
 # trace of the sudo it came through.
 if [[ "${EUID}" -ne 0 ]]; then
   if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    # (retrobox-update refuses --download-only from a sudo it can tell by SUDO_USER)
+    # (retrobox-update refuses --download-only from a sudo, which it tells by SUDO_USER)
     exec sudo -n env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \
       "PATH=${PATH}" "${BASH_SOURCE[0]}" "$@"
   fi
@@ -131,6 +131,24 @@ if run_update --download-only "${WORK}/dl3" >/dev/null 2>"${WORK}/log3"; then
 fi
 grep -q 'does not match the SHA256SUMS' "${WORK}/log3" || fail "mismatch not said: $(cat "${WORK}/log3")"
 pass "a package that does not match its release's SHA256SUMS stops the update"
+
+# --- 3b. what the system has pending ------------------------------------------------------
+mkdir -p "${WORK}/apt"
+cat >"${WORK}/apt/apt-get" <<SH
+#!/bin/sh
+echo "apt-get \$*" >>"${WORK}/apt.log"
+case "\$*" in
+*indextargets*) printf '%s\n' "Debian trixie-security" "RetroX stable" "Debian trixie" "Debian trixie-updates" ;;
+*dist-upgrade*) printf '%s\n' "Reading package lists..." "Inst a [1] (2 Debian:13 [arm64])" "Inst b (1 Debian:13 [all])" "Conf a (2)" ;;
+esac
+SH
+chmod +x "${WORK}/apt/apt-get"
+pending() { PATH="${WORK}/apt:${PATH}" RETROBOX_UPDATE_STATE_DIR="${WORK}/pending" "${UPDATE}" --pending; }
+[[ "$(pending)" == "Debian trixie 2" && "$(pending)" == "Debian trixie 2" ]] || fail "pending: $(pending)"
+[[ "$(grep -c 'apt-get -qq update' "${WORK}/apt.log")" == 1 ]] || fail "the lists are read more than once a day: $(cat "${WORK}/apt.log")"
+pass "--pending says the system's channel and how many of its packages have a newer version"
+PKEXEC_UID=1000 "${UPDATE}" --download-only "${WORK}/dl4" 2>/dev/null && fail "--download-only taken from pkexec"
+pass "--download-only is not taken from pkexec"
 
 # --- 4. retrobox-system-settings update -------------------------------------------------------
 STUBS="${WORK}/stubs"

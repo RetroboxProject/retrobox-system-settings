@@ -4,6 +4,7 @@
 #
 #   retrobox-update [--allow-prereleases] [--no-apt] [--no-recommends]
 #   retrobox-update [--allow-prereleases] --download-only DIR
+#   retrobox-update --pending
 #
 #   1. apt-get update and apt-get dist-upgrade.
 #   2. Retrobox's packages, from the GitHub releases of the repositories in
@@ -29,13 +30,18 @@
 # checking the packages of step 2 into DIR: no apt, nothing installed, root
 # not needed.
 #
-# Runs itself through sudo when it is not root (EmulationStation's overlay
-# runs it through pkexec: retrobox-system-settings update). Sleep, shutdown
+# --pending changes nothing: it says how many packages of the system would be
+# updated, as "Debian trixie 12": where they come from and its channel, as
+# sources.list names it (trixie, stable, testing, sid...). The lists of
+# packages are read again once a day.
+#
+# Runs itself through pkexec when it is not root (its own polkit action: see
+# retrobox-system-settings). Sleep, shutdown
 # and the power button are held off while it runs. Configuration files
 # changed by hand are kept (dpkg's --force-confold). GitHub is read without
 # a token (its 60 anonymous requests an hour are plenty: one per repository).
-# On a Retrobox console sudo does not ask for a password for it
-# (/etc/sudoers.d/retrobox-nopasswd).
+# On a Retrobox console no password is asked for it (the polkit rule of
+# retrobox-polkit-rule, and /etc/sudoers.d/retrobox-nopasswd for sudo).
 set -euo pipefail
 
 SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
@@ -45,6 +51,7 @@ NO_APT=0
 RECOMMENDS=1
 DOWNLOAD_ONLY=""
 ESCALATED=0
+PENDING=0
 SYSCONF="${RETROBOX_SYSCONFDIR:-/etc/retrobox}"
 # the shipped lists: the package's share/releases.d, or install.sh's copy
 LISTS_DIRS="${RETROBOX_RELEASES_DIRS:-${SELF_DIR}/../share/releases.d ${SELF_DIR}/releases.d}"
@@ -69,7 +76,7 @@ usage() {
     sed -n '2,/^set -euo/p' "${SELF}" | sed '$d; s/^# \{0,1\}//'
 }
 
-# the arguments as given, for running again through sudo, systemd-inhibit or
+# the arguments as given, for running again through pkexec, systemd-inhibit or
 # the machine's own updater (the loop below consumes them)
 ARGS=("$@")
 while [[ $# -gt 0 ]]; do
@@ -78,6 +85,7 @@ while [[ $# -gt 0 ]]; do
         --no-apt) NO_APT=1; shift ;;
         --no-recommends) RECOMMENDS=0; shift ;;
         --escalated) ESCALATED=1; shift ;;
+        --pending) PENDING=1; shift ;;
         --download-only) DOWNLOAD_ONLY="${2:?--download-only needs a directory}"; shift 2 ;;
         -h | --help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
@@ -88,15 +96,29 @@ if ! command -v dpkg > /dev/null 2>&1 || ! command -v apt-get > /dev/null 2>&1; 
     die "this system has no apt: update it with its own updater"
 fi
 
-# root first: sudo runs this very file, which a rule of sudoers may allow
-# without a password. --download-only never goes through sudo, nor is it
-# accepted from it (it writes wherever it is told).
-if [[ -n "${DOWNLOAD_ONLY}" && -n "${SUDO_USER:-}" ]]; then
-    die "--download-only does not run as root through sudo"
+# root first: this very file, which a rule of polkit or of sudoers may allow
+# without a password. --download-only never goes through them, nor is it
+# accepted from them (it writes wherever it is told).
+if [[ -n "${DOWNLOAD_ONLY}" && -n "${SUDO_USER:-}${PKEXEC_UID:-}" ]]; then
+    die "--download-only does not run as root through sudo or pkexec"
 fi
 if [[ -z "${DOWNLOAD_ONLY}" && "${EUID}" -ne 0 ]]; then
     [[ "${ESCALATED}" -eq 0 ]] || die "it needs root"
-    exec sudo -- "${SELF}" --escalated "${ARGS[@]}"
+    exec pkexec "${SELF}" --escalated "${ARGS[@]}"
+fi
+
+if [[ "${PENDING}" -eq 1 ]]; then
+    if [[ -z "$(find "${STATE_DIR}/lists" -mmin -1440 2> /dev/null)" ]] && apt-get -qq update >&2; then
+        mkdir -p "${STATE_DIR}"
+        touch "${STATE_DIR}/lists"
+    fi
+    # the system's own archive: the first one without a suffix (trixie, not trixie-updates)
+    # shellcheck disable=SC2016  # apt's own names
+    source="$(apt-get indextargets --format '$(ORIGIN) $(RELEASE)' 'Created-By: Packages' |
+        awk 'NF == 2 && ($1 == "Debian" || $1 == "Ubuntu") && $2 !~ /[-\/]/ { print; exit }')"
+    [[ -n "${source}" ]] || die "the system's archive is not in sources.list"
+    printf '%s %s\n' "${source}" "$(apt-get -s dist-upgrade | grep -c '^Inst ' || true)"
+    exit 0
 fi
 
 if [[ -z "${DOWNLOAD_ONLY}" && -z "${RETROBOX_UPDATE_INHIBITED:-}" && -d /run/systemd/system ]] &&

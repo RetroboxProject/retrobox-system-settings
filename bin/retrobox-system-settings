@@ -133,12 +133,12 @@ helper() {
 as_root() {
   local what="$1" status=0
   shift
-  have pkexec || fail "${what} is not possible: pkexec is not installed"
+  have pkexec || fail "cannot ${what}: pkexec is not installed"
   pkexec --disable-internal-agent "$@" || status=$?
   case "${status}" in
   0) ;;
-  126 | 127) fail "${what} is not authorized (is the polkit rule of retrobox-polkit-rule in place?)" ;;
-  *) echo "Error: ${what} failed (status ${status})"; exit "${status}" ;;
+  126 | 127) fail "cannot ${what}: not authorized (is the polkit rule of retrobox-polkit-rule in place?)" ;;
+  *) echo "Error: cannot ${what} (status ${status})"; exit "${status}" ;;
   esac
 }
 
@@ -320,7 +320,7 @@ locale_set() {
   name="$(locale_name "${code}")"
   if [[ -z "${name}" ]]; then
     path="$(helper_path)" || fail "the system has no locale for '${code}': ${path#Error: }"
-    as_root "generating the locale" "${path}" locale-gen "${code}"
+    as_root "generate the locale" "${path}" locale-gen "${code}"
     name="$(locale_name "${code}")"
     [[ -n "${name}" ]] || fail "the system has no locale for '${code}'"
   fi
@@ -354,7 +354,7 @@ update_available() {
 update_run() {
   local path
   path="$(updater)" || fail "cannot update: retrobox-update is not installed (the retrobox-system-settings package, or install.sh)"
-  as_root "the update" "${path}" "$@"
+  as_root "update" "${path}" "$@"
 }
 
 ## Display --------------------------------------------------------------------
