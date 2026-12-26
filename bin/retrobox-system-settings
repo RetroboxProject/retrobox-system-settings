@@ -7,6 +7,7 @@
 #   retrobox-system-settings keyboard get | list-layouts | list-variants LAYOUT | set LAYOUT [VARIANT]
 #   retrobox-system-settings locale get | list | set LANGUAGE
 #   retrobox-system-settings update available | pending | run [--allow-prereleases]
+#   retrobox-system-settings prereleases get | on | off
 #   retrobox-system-settings display available | outputs | modes [OUTPUT] | get | set OUTPUT MODE | restart
 #   retrobox-system-settings display pending | confirm | revert
 #
@@ -39,6 +40,11 @@
 # system (retrobox-update --pending says how); available says (exit status 0)
 # whether it can, here: retrobox-update installed where the polkit action
 # expects it, pkexec and apt.
+#
+# prereleases is whether the updates bring Retrobox's pre-releases too: the apt
+# repository that has them, whose .sources on puts and off takes away
+# (retrobox-settings-helper). The one of the releases is always there, so with
+# off what is installed stays until the next release, which is newer.
 #
 # display is the main screen and its resolution (libexec/retrobox-display, which
 # says how: wlr-randr in the labwc session, xrandr in the Openbox one): outputs
@@ -79,6 +85,7 @@ SETTINGS_HELPERS="${RETROBOX_SETTINGS_HELPERS:-/opt/retrobox/libexec/retrobox-se
 UPDATERS="${RETROBOX_UPDATERS:-/opt/retrobox/bin/retrobox-update /usr/local/libexec/retrobox-system-settings/retrobox-update}"
 # the updater of the machine itself, which does what retrobox-update does and more
 MACHINE_UPDATER="${RETROBOX_MACHINE_UPDATER:-/usr/bin/nxd-update}"
+PRERELEASES_SOURCES="${RETROBOX_APT_SOURCES:-/etc/apt/sources.list.d}/retrobox-prereleases.sources"
 LOCALTIME="${RETROBOX_LOCALTIME:-/etc/localtime}"
 SELF_DIR="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
 # the screen tool and the session's restart, next to this program's tree (bin/ -> libexec/)
@@ -368,6 +375,12 @@ update_pending() {
   as_root "look for updates" "${path}" --pending
 }
 
+## Pre-releases ---------------------------------------------------------------
+
+prereleases_get() {
+  [[ -e "${PRERELEASES_SOURCES}" ]] && echo on || echo off
+}
+
 ## Display --------------------------------------------------------------------
 
 # retrobox-display, which does the work and prints "Error: <why>" itself.
@@ -424,6 +437,8 @@ case "${1:-} ${2:-}" in
   [[ $# -eq 2 || ($# -eq 3 && "$3" == --allow-prereleases) ]] || usage 2
   update_run "${@:3}"
   ;;
+"prereleases get") [[ $# -eq 2 ]] || usage 2; prereleases_get ;;
+"prereleases on" | "prereleases off") [[ $# -eq 2 ]] || usage 2; helper "the pre-releases" apt-repository prereleases "$2" ;;
 "display available") [[ $# -eq 2 ]] || usage 2; display_tool available ;;
 "display outputs") [[ $# -eq 2 ]] || usage 2; display_tool outputs ;;
 "display modes") [[ $# -eq 2 || $# -eq 3 ]] || usage 2; display_tool modes "${3:-auto}" ;;

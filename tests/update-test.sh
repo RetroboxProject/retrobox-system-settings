@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
-# Test of retrobox-update against a fake GitHub API served over http on
-# localhost (which packages it takes, the lists of /etc/retrobox/releases.d,
-# checksums), and retrobox-system-settings update with a stand-in pkexec.
+# Test of retrobox-update with a stand-in apt-get and flatpak, of Retrobox's apt
+# repositories, and of retrobox-system-settings update and prereleases with a
+# stand-in pkexec.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 UPDATE="${ROOT}/bin/retrobox-update"
 SETTINGS="${ROOT}/bin/retrobox-system-settings"
 
-for tool in curl jq dpkg-deb python3 apt-get; do
-  command -v "${tool}" >/dev/null 2>&1 || { echo "skipped: no ${tool}"; exit 0; }
-done
+command -v apt-get >/dev/null 2>&1 || { echo "skipped: no apt-get"; exit 0; }
 
 # retrobox-update runs itself through pkexec when it is not root, and that drops
-# the environment that points it at the fake GitHub API: it would update the
-# real system. So the whole test runs as root, with the caller's PATH and no
+# the environment that points it at the stand-ins: it would update the real
+# system. So the whole test runs as root, with the caller's PATH and no
 # trace of the sudo it came through.
 if [[ "${EUID}" -ne 0 ]]; then
   if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    # (retrobox-update refuses --download-only from a sudo, which it tells by SUDO_USER)
     exec sudo -n env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \
       "PATH=${PATH}" "${BASH_SOURCE[0]}" "$@"
   fi
@@ -33,106 +30,9 @@ fail() {
 pass() { echo "ok - $*"; }
 
 WORK="$(mktemp -d)"
-server=""
-cleanup() {
-  [[ -z "${server}" ]] || kill "${server}" 2>/dev/null || true
-  rm -rf "${WORK}"
-}
-trap cleanup EXIT
+trap 'rm -rf "${WORK}"' EXIT
 
-SITE="${WORK}/site"
-PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
-BASE="http://127.0.0.1:${PORT}"
-
-# mkdeb NAME VERSION FILE: a one-file package
-mkdeb() {
-  local dir
-  dir="$(mktemp -d "${WORK}/deb.XXXXXX")"
-  mkdir -p "${dir}/DEBIAN"
-  printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: t <t@invalid>\nDescription: t\n' \
-    "$1" "$2" >"${dir}/DEBIAN/control"
-  dpkg-deb --build "${dir}" "$3" >/dev/null
-}
-
-# release REPO TAG ASSET...: REPO's only release (its packages and SHA256SUMS)
-release() {
-  local repo="$1" tag="$2" asset assets="[]"
-  shift 2
-  mkdir -p "${SITE}/dl/${repo}" "${SITE}/repos/${repo}"
-  for asset in "$@"; do
-    local name="${asset%%_*}" version="${asset#*_}"
-    mkdeb "${name}" "${version%_*}" "${SITE}/dl/${repo}/${asset}"
-  done
-  (cd "${SITE}/dl/${repo}" && sha256sum -- *.deb >SHA256SUMS)
-  for asset in "$@" SHA256SUMS; do
-    assets="$(jq -c --arg n "${asset}" --arg u "${BASE}/dl/${repo}/${asset}" \
-      '. + [{name: $n, browser_download_url: $u, updated_at: "2026-11-25T00:00:00Z"}]' <<<"${assets}")"
-  done
-  jq -n --arg tag "${tag}" --argjson assets "${assets}" \
-    '[{tag_name: $tag, prerelease: false, draft: false, assets: $assets}]' >"${SITE}/repos/${repo}/releases"
-}
-
-release RetroboxProject/retrobox-core v2.0 retrobox-core_2.0_all.deb
-release RetroboxProject/retrobox-overlay v1.5 retrobox-overlay_1.5_arm64.deb retrobox-overlay_1.5_amd64.deb
-(cd "${SITE}" && exec python3 -m http.server "${PORT}" --bind 127.0.0.1 >/dev/null 2>&1) &
-server=$!
-for _ in $(seq 1 50); do curl -fs "${BASE}/repos/RetroboxProject/retrobox-core/releases" >/dev/null && break; sleep 0.1; done
-
-SYSCONF="${WORK}/etc-retrobox"
-mkdir -p "${SYSCONF}"
-printf 'retrobox-core 1.0\n' >"${WORK}/installed"
-PACKAGES_LISTS="${WORK}/usr-share-releases.d"
-mkdir -p "${PACKAGES_LISTS}"
-run_update() {
-  RETROBOX_GITHUB_API="${BASE}" RETROBOX_SYSCONFDIR="${SYSCONF}" RETROBOX_UPDATE_ARCH=arm64 \
-    RETROBOX_PACKAGES_RELEASES_DIRS="${PACKAGES_LISTS}" \
-    RETROBOX_UPDATE_TAG_RE='debian13|deb13[_.]|trixie' RETROBOX_UPDATE_INSTALLED="${WORK}/installed" \
-    RETROBOX_UPDATE_STATE_DIR="${WORK}/state" "${UPDATE}" "$@"
-}
-
-# --- 1. the shipped list: only what is installed, if newer -------------------------------
-out="$(run_update --download-only "${WORK}/dl1" 2>"${WORK}/log1")" || fail "download: $(cat "${WORK}/log1")"
-[[ "${out}" == "${WORK}/dl1/RetroboxProject_retrobox-core/retrobox-core_2.0_all.deb" ]] || fail "packages: ${out}"
-grep -q 'retrobox-core 1.0 -> 2.0' "${WORK}/log1" || fail "no upgrade logged: $(cat "${WORK}/log1")"
-grep -q 'retrobox-overlay.*none of its packages is installed' "${WORK}/log1" || fail "overlay not skipped: $(cat "${WORK}/log1")"
-pass "retrobox-update takes the newer releases of the installed packages only"
-
-# --- 2. a list of /etc/retrobox/releases.d replaces the shipped one ----------------------
-mkdir -p "${SYSCONF}/releases.d"
-printf 'RetroboxProject/retrobox-overlay retrobox-overlay\n' >"${SYSCONF}/releases.d/retrobox.list"
-out="$(run_update --download-only "${WORK}/dl2" 2>"${WORK}/log2")" || fail "download: $(cat "${WORK}/log2")"
-[[ "${out}" == "${WORK}/dl2/RetroboxProject_retrobox-overlay/retrobox-overlay_1.5_arm64.deb" ]] || fail "packages: ${out}"
-! grep -q retrobox-core "${WORK}/log2" || fail "the shipped list was read too"
-pass "a list of /etc/retrobox/releases.d replaces the shipped one, and its named packages come in"
-rm -rf "${SYSCONF}/releases.d"
-
-# --- 2b. a package's list adds its repository, read once ----------------------------------
-printf '# overlay\nRetroboxProject/retrobox-overlay retrobox-overlay\n' >"${PACKAGES_LISTS}/50-retrobox-overlay.list"
-out="$(run_update --download-only "${WORK}/dl2b" 2>"${WORK}/log2b")" || fail "download: $(cat "${WORK}/log2b")"
-[[ "${out}" == "${WORK}/dl2b/RetroboxProject_retrobox-core/retrobox-core_2.0_all.deb"$'\n'"${WORK}/dl2b/RetroboxProject_retrobox-overlay/retrobox-overlay_1.5_arm64.deb" ]] ||
-  fail "packages: ${out}"
-[[ "$(printf '%s\n' "${out}" | grep -c retrobox-overlay)" == 1 ]] || fail "overlay read twice: ${out}"
-pass "a package's list in /usr/share/retrobox/releases.d adds its repository, read once"
-rm -f "${PACKAGES_LISTS}/50-retrobox-overlay.list"
-
-# --- 2c. the shipped list moves retrobox-emulationstation to retrostation ------------------
-release RetroboxProject/retrostation v0.1 retrostation_0.1-1deb13_arm64.deb retrostation_0.1-1deb14_arm64.deb
-printf 'retrobox-core 2.0\nretrobox-emulationstation 1.0\n' >"${WORK}/installed"
-out="$(run_update --download-only "${WORK}/dl2c" 2>"${WORK}/log2c")" || fail "download: $(cat "${WORK}/log2c")"
-[[ "${out}" == "${WORK}/dl2c/RetroboxProject_retrostation/retrostation_0.1-1deb13_arm64.deb" ]] || fail "packages: ${out}"
-pass "retrostation comes in where it is not installed yet, in the build of this Debian release"
-printf 'retrobox-core 1.0\n' >"${WORK}/installed"
-rm -rf "${SITE}/repos/RetroboxProject/retrostation"
-
-# --- 3. a broken checksum stops everything ------------------------------------------------
-printf '%064d  retrobox-core_2.0_all.deb\n' 0 >"${SITE}/dl/RetroboxProject/retrobox-core/SHA256SUMS"
-if run_update --download-only "${WORK}/dl3" >/dev/null 2>"${WORK}/log3"; then
-  fail "a package that does not match its SHA256SUMS was taken"
-fi
-grep -q 'does not match the SHA256SUMS' "${WORK}/log3" || fail "mismatch not said: $(cat "${WORK}/log3")"
-pass "a package that does not match its release's SHA256SUMS stops the update"
-
-# --- 3b. what the system has pending ------------------------------------------------------
+# --- 1. what the system has pending ------------------------------------------------------
 mkdir -p "${WORK}/apt"
 cat >"${WORK}/apt/apt-get" <<SH
 #!/bin/sh
@@ -161,10 +61,42 @@ chmod +x "${WORK}/apt/flatpak"
 [[ "$(pending 2>/dev/null)" == $'Debian trixie 2\nFlatpak flathub 2' ]] || fail "root has no apps of its own: $(pending 2>&1)"
 pass "...and those of Flatpak, with the ones of the user who asks"
 rm "${WORK}/apt/flatpak"
-PKEXEC_UID=1000 "${UPDATE}" --download-only "${WORK}/dl4" 2>/dev/null && fail "--download-only taken from pkexec"
-pass "--download-only is not taken from pkexec"
 
-# --- 4. retrobox-system-settings update -------------------------------------------------------
+# --- 2. Retrobox's apt repositories -------------------------------------------------------
+export RETROBOX_APT_SOURCES="${WORK}/sources.list.d" RETROBOX_UPDATE_STATE_DIR="${WORK}/state"
+HELPER="${ROOT}/libexec/retrobox-settings-helper"
+RELEASES="${RETROBOX_APT_SOURCES}/retrobox.sources"
+PRERELEASES="${RETROBOX_APT_SOURCES}/retrobox-prereleases.sources"
+out="$("${HELPER}" apt-repository releases on)" && fail "a repository added where there is no apt"
+[[ "${out}" == "Error: this system has no apt" ]] || fail "no apt: ${out}"
+mkdir -p "${RETROBOX_APT_SOURCES}" "${RETROBOX_UPDATE_STATE_DIR}"
+"${HELPER}" apt-repository releases on || fail "releases on"
+"${HELPER}" apt-repository releases on || fail "releases on, again"
+suite="$(. /etc/os-release && echo "${UBUNTU_CODENAME:-${VERSION_CODENAME}}")"
+uris="$(apt-get update --print-uris -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="${RETROBOX_APT_SOURCES}")" ||
+  fail "apt cannot read $(cat "${RELEASES}")"
+[[ "${uris}" == "'https://retroboxproject.github.io/apt/releases/dists/${suite}/InRelease' "* ]] || fail "apt reads: ${uris}"
+touch "${RETROBOX_UPDATE_STATE_DIR}/lists"
+"${HELPER}" apt-repository prereleases on || fail "prereleases on"
+[[ -f "${PRERELEASES}" && ! -e "${RETROBOX_UPDATE_STATE_DIR}/lists" ]] || fail "prereleases on: no .sources, or apt's lists are not read again"
+"${HELPER}" apt-repository prereleases off || fail "prereleases off"
+[[ ! -e "${PRERELEASES}" && -f "${RELEASES}" ]] || fail "prereleases off: $(ls "${RETROBOX_APT_SOURCES}")"
+"${HELPER}" apt-repository others on >/dev/null && fail "an unknown repository was added"
+pass "the .sources of the releases and of the pre-releases, each on its own"
+
+# --- 3. the update ------------------------------------------------------------------------
+: >"${WORK}/apt.log"
+printf '#!/bin/sh\n' >"${WORK}/apt/flatpak"
+chmod +x "${WORK}/apt/flatpak"
+PATH="${WORK}/apt:${PATH}" RETROBOX_UPDATE_INHIBITED=1 "${UPDATE}" >/dev/null 2>&1 || fail "update"
+[[ "$(sed 's/ -y -o [^ ]* -o [^ ]*//' "${WORK}/apt.log")" == $'apt-get update\napt-get dist-upgrade\napt-get autoremove --purge\napt-get clean' ]] \
+  || fail "the update runs: $(cat "${WORK}/apt.log")"
+[[ ! -e "${PRERELEASES}" ]] || fail "the pre-releases came in without asking"
+PATH="${WORK}/apt:${PATH}" RETROBOX_UPDATE_INHIBITED=1 "${UPDATE}" --allow-prereleases >/dev/null 2>&1 || fail "update --allow-prereleases"
+[[ -f "${PRERELEASES}" ]] || fail "--allow-prereleases does not add their repository"
+pass "retrobox-update brings everything through apt, and --allow-prereleases adds their repository"
+
+# --- 4. retrobox-system-settings update and prereleases -------------------------------------------------------
 STUBS="${WORK}/stubs"
 mkdir -p "${STUBS}"
 cat >"${STUBS}/pkexec" <<SH
@@ -198,5 +130,15 @@ settings update available && fail "available without retrobox-update"
 out="$(settings update run)" && fail "no updater must fail"
 [[ "${out}" == "Error: cannot update: retrobox-update is not installed"* ]] || fail "missing: ${out}"
 pass "retrobox-system-settings update runs retrobox-update through pkexec, and says why it can't"
+
+
+prereleases() { PATH="${STUBS}:${PATH}" RETROBOX_SETTINGS_HELPERS="${HELPER}" "${SETTINGS}" prereleases "$@"; }
+[[ "$(prereleases get)" == on ]] || fail "prereleases get: $(prereleases get)"
+prereleases off || fail "prereleases off"
+[[ "$(prereleases get)" == off && ! -e "${PRERELEASES}" ]] || fail "prereleases off changes nothing"
+prereleases on || fail "prereleases on"
+[[ "$(prereleases get)" == on ]] || fail "prereleases on changes nothing"
+grep -qx "pkexec --disable-internal-agent ${HELPER} apt-repository prereleases on" "${WORK}/pkexec.log" || fail "pkexec: $(cat "${WORK}/pkexec.log")"
+pass "retrobox-system-settings prereleases puts and takes away their .sources, through pkexec"
 
 echo "All update tests passed."

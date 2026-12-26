@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The files for sudoers.d are valid, and the update asks for no token.
+# The files for sudoers.d are valid.
 set -u
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 failed=0
@@ -13,10 +13,5 @@ elif visudo -cf "${HERE}/share/sudoers.d/retrobox-nopasswd" >/dev/null 2>&1 &&
     ok "the sudoers files are valid"
 else
     bad "the sudoers files are valid"
-fi
-if grep -q 'GITHUB_TOKEN' "${HERE}/bin/retrobox-update"; then
-    bad "retrobox-update asks for no token"
-else
-    ok "retrobox-update asks for no token"
 fi
 exit "${failed}"

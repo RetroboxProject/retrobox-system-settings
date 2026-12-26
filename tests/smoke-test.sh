@@ -42,6 +42,8 @@ export STUB_STATE="${WORK}/state"
 export RETROBOX_POLKIT_DIR="${WORK}/polkit"
 export RETROBOX_POLKIT_ACTIONS_DIR="${WORK}/polkit-actions"
 export RETROBOX_SETTINGS_HELPER="${WORK}/usr-local/libexec/retrobox-settings-helper"
+export RETROBOX_APT_SOURCES="${WORK}/sources.list.d"
+mkdir -p "${RETROBOX_APT_SOURCES}"
 POLICY="${RETROBOX_POLKIT_ACTIONS_DIR}/org.retroboxproject.system-settings.policy"
 mkdir -p "${RETROBOX_SYSTEMD_DIR}" "${STUB_STATE}"
 cat >"${STUBS}/systemctl" <<'SH'
@@ -135,8 +137,8 @@ cmp -s "${ROOT}/libexec/retrobox-settings-helper" "${RETROBOX_SETTINGS_HELPER}" 
 grep -q "exec.path\">${RETROBOX_SETTINGS_HELPER}<" "${POLICY}" && grep -q 'id="org.retroboxproject.system-settings.set"' "${POLICY}" \
   || fail "settings helper's polkit action wrong: $(cat "${POLICY}")"
 UPDATER="$(dirname "${RETROBOX_SETTINGS_HELPER}")/retrobox-update"
-cmp -s "${ROOT}/bin/retrobox-update" "${UPDATER}" && cmp -s "${ROOT}/share/releases.d/retrobox.list" "$(dirname "${UPDATER}")/releases.d/retrobox.list" \
-  || fail "retrobox-update or its list not installed"
+cmp -s "${ROOT}/bin/retrobox-update" "${UPDATER}" || fail "retrobox-update not installed"
+[[ -f "${RETROBOX_APT_SOURCES}/retrobox.sources" ]] || fail "Retrobox's apt repository not added"
 grep -q "exec.path\">${UPDATER}<" "${POLICY}" && grep -q 'id="org.retroboxproject.system-settings.update"' "${POLICY}" \
   && grep -q '"org.retroboxproject.system-settings.update"' "${RULE}" || fail "retrobox-update's polkit action or rule wrong"
 grep -q "^system_settings = ${DATA}/bin/retrobox-system-settings\$" "${HOME}/.config/retrobox/retrobox.ini.d/50-labwc.ini" || fail "[core] system_settings not written"
@@ -159,7 +161,8 @@ pass "the TTY cannot change without uninstall; re-install is idempotent"
 [[ "$(cat "${HOME}/.profile")" == $'# my profile\nexport FOO=1' ]] || fail "profile not restored: $(cat "${HOME}/.profile")"
 [[ ! -e "${UNIT}" && ! -e "${STUB_STATE}/enabled-retrobox-session-labwc.service" ]] || fail "service not removed"
 [[ ! -e "${RULE}" ]] || fail "polkit rule not removed"
-[[ ! -e "${POLICY}" && ! -e "${RETROBOX_SETTINGS_HELPER}" && ! -e "${UPDATER}" ]] || fail "settings helper, retrobox-update or their action not removed"
+[[ ! -e "${POLICY}" && ! -e "${RETROBOX_SETTINGS_HELPER}" && ! -e "${UPDATER}" && ! -e "${RETROBOX_APT_SOURCES}/retrobox.sources" ]] ||
+  fail "settings helper, retrobox-update, their action or the apt repository not removed"
 pass "uninstall removes the service, the rule and the settings helper, and restores the profile"
 
 # --- 5b. an install of the previous version (login hook + autologin drop-in) is migrated ---

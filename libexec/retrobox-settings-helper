@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # retrobox-settings-helper: sets the system's keyboard layout and language
-# where systemd-localed may not, and turns XDP's DNS over TLS on and off,
-# as root. Run by retrobox-system-settings and retrobox-xdp-dns through
-# pkexec.
+# where systemd-localed may not, and turns XDP's DNS over TLS and Retrobox's
+# apt repositories on and off, as root. Run by retrobox-system-settings and
+# retrobox-xdp-dns through pkexec.
 #
 #   retrobox-settings-helper keyboard LAYOUT [VARIANT]
 #   retrobox-settings-helper locale LANGUAGE
 #   retrobox-settings-helper locale-gen LANGUAGE
 #   retrobox-settings-helper xdp-dns on|off
+#   retrobox-settings-helper apt-repository releases|prereleases on|off
 #
 # Debian doesn't let systemd-localed change them (its D-Bus policy,
 # systemd-localed-read-only.conf, rejects SetX11Keyboard and SetLocale): there
@@ -31,6 +32,11 @@
 # nothing of the caller's gets into it. NetworkManager is not touched (it
 # keeps the links and hands their DHCP DNS to resolved per link), so the two
 # coexist and removing the file puts everything back as it was.
+#
+# apt-repository writes (on) or removes (off) the .sources of one of the two of
+# https://github.com/RetroboxProject/apt, with the key that signs them inside.
+# The package leaves the one of the releases on; the other one is the user's
+# choice (retrobox-system-settings prereleases).
 set -euo pipefail
 
 KEYBOARD_FILE="${RETROBOX_KEYBOARD_FILE:-/etc/default/keyboard}"
@@ -39,6 +45,9 @@ LOCALE_GEN_FILE="${RETROBOX_LOCALE_GEN:-/etc/locale.gen}"
 SUPPORTED_LOCALES="${RETROBOX_SUPPORTED_LOCALES:-/usr/share/i18n/SUPPORTED}"
 XKB_RULES="${RETROBOX_XKB_RULES:-/usr/share/X11/xkb/rules/evdev.lst}"
 RESOLVED_DROPIN="${RETROBOX_RESOLVED_DROPIN:-/etc/systemd/resolved.conf.d/26-putotebas.conf}"
+APT_SOURCES="${RETROBOX_APT_SOURCES:-/etc/apt/sources.list.d}"
+# when retrobox-update last read apt's lists: without it, it reads them again
+UPDATE_STAMP="${RETROBOX_UPDATE_STATE_DIR:-/var/lib/retrobox-update}/lists"
 
 fail() {
   echo "Error: $*"
@@ -131,27 +140,32 @@ locale_gen() {
   locale-gen --keep-existing || fail "locale-gen failed"
 }
 
-# XDP's DNS over TLS: the drop-in written whole (never half a file) or removed,
-# and systemd-resolved restarted (not when testing with RETROBOX_RESOLVED_DROPIN,
-# where there is no service to restart)
+# write_file FILE: the file with what comes on stdin, moved in place: never half a file
+write_file() {
+  local file="$1" dir tmp
+  dir="$(dirname -- "${file}")"
+  mkdir -p -- "${dir}" || fail "cannot create ${dir}"
+  tmp="$(mktemp "${file}.XXXXXX")" || fail "cannot write ${dir}"
+  # shellcheck disable=SC2064 # the file's name now, not at exit
+  trap "rm -f -- '${tmp}'" EXIT
+  cat >"${tmp}"
+  chmod 0644 -- "${tmp}"
+  mv -f -- "${tmp}" "${file}"
+  trap - EXIT
+}
+
+# XDP's DNS over TLS: the drop-in written or removed, and systemd-resolved
+# restarted (not when testing with RETROBOX_RESOLVED_DROPIN, where there is no
+# service to restart)
 xdp_dns() {
-  local state="$1" dir tmp
-  case "${state}" in
+  case "$1" in
   on)
-    dir="$(dirname -- "${RESOLVED_DROPIN}")"
-    mkdir -p -- "${dir}" || fail "cannot create ${dir}"
-    tmp="$(mktemp "${RESOLVED_DROPIN}.XXXXXX")" || fail "cannot write ${dir}"
-    # shellcheck disable=SC2064 # the file's name now, not at exit
-    trap "rm -f -- '${tmp}'" EXIT
-    cat >"${tmp}" <<'CONF'
+    write_file "${RESOLVED_DROPIN}" <<'CONF'
 [Resolve]
 DNS=85.208.114.51#dns.xdp.es 2a0e:97c0:c40::51#dns.xdp.es
 DNSOverTLS=yes
 DNSSEC=allow-downgrade
 CONF
-    chmod 0644 -- "${tmp}"
-    mv -f -- "${tmp}" "${RESOLVED_DROPIN}"
-    trap - EXIT
     ;;
   off)
     rm -f -- "${RESOLVED_DROPIN}"
@@ -164,13 +178,53 @@ CONF
   fi
 }
 
+apt_repository() {
+  local kind="$1" file suite
+  case "${kind}" in
+  releases) file="${APT_SOURCES}/retrobox.sources" ;;
+  prereleases) file="${APT_SOURCES}/retrobox-prereleases.sources" ;;
+  *) fail "unknown apt repository '${kind}'" ;;
+  esac
+  case "$2" in
+  on)
+    [[ -d "${APT_SOURCES}" ]] || fail "this system has no apt"
+    # shellcheck source=/dev/null
+    suite="$(. /etc/os-release && echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}")"
+    [[ -n "${suite}" ]] || fail "this system does not say its release"
+    write_file "${file}" <<CONF
+# Written by retrobox-settings-helper
+Types: deb
+URIs: https://retroboxproject.github.io/apt/${kind}
+Suites: ${suite}
+Components: main
+Signed-By:
+ -----BEGIN PGP PUBLIC KEY BLOCK-----
+ .
+ mDMEazAEnhYJKwYBBAHaRw8BAQdAcQRFu7CUyYlASRUUbZHJl+sldY0UWWrSpxnA
+ IMfurRq0F1JldHJvYm94IGFwdCByZXBvc2l0b3J5iJAEExYKADgWIQSkBuKwgD21
+ 1Ucqx8CSb2qyxlojewUCazAEngIbAwULCQgHAgYVCgkICwIEFgIDAQIeAQIXgAAK
+ CRCSb2qyxlojezh/AP4jbdfc1EbGiOymVG1rjqZDVs3h/Uc1dnyWlfy/cTyw1AD+
+ PqhUwsi2kVBQxyTr2pAltn/ba/IAB3y9Qd2bV96eEQ8=
+ =zlRC
+ -----END PGP PUBLIC KEY BLOCK-----
+CONF
+    ;;
+  off)
+    rm -f -- "${file}"
+    ;;
+  *) fail "usage: retrobox-settings-helper apt-repository releases|prereleases on|off" ;;
+  esac
+  rm -f -- "${UPDATE_STAMP}"
+}
+
 main() {
   case "${1:-} $#" in
   "keyboard 2" | "keyboard 3") keyboard "$2" "${3:-}" ;;
   "locale 2") locale_ "$2" ;;
   "locale-gen 2") locale_gen "$2" ;;
   "xdp-dns 2") xdp_dns "$2" ;;
-  *) fail "usage: retrobox-settings-helper keyboard LAYOUT [VARIANT] | locale LANGUAGE | locale-gen LANGUAGE | xdp-dns on|off" ;;
+  "apt-repository 3") apt_repository "$2" "$3" ;;
+  *) fail "usage: retrobox-settings-helper keyboard LAYOUT [VARIANT] | locale LANGUAGE | locale-gen LANGUAGE | xdp-dns on|off | apt-repository releases|prereleases on|off" ;;
   esac
 }
 

@@ -3,10 +3,7 @@
 # update the system without typing the password of sudo, with a controller in
 # hand. Only this command, which belongs to root and which the user cannot edit
 # (polkit's rule, retrobox-polkit-rule, does the same for pkexec).
-# retrobox-update may not be asked for --download-only, which writes where it is
-# told to as root (the overlay and the console never use it through sudo).
 # The session packages put the console's user in the group while it is empty.
 # Remove this file to get the password prompt back.
 Cmnd_Alias RETROBOX_UPDATE = /usr/bin/retrobox-update, /opt/retrobox/bin/retrobox-update
-Cmnd_Alias RETROBOX_UPDATE_DOWNLOAD = /usr/bin/retrobox-update *--download-only*, /opt/retrobox/bin/retrobox-update *--download-only*
-%retrobox ALL=(root) NOPASSWD: RETROBOX_UPDATE, !RETROBOX_UPDATE_DOWNLOAD
+%retrobox ALL=(root) NOPASSWD: RETROBOX_UPDATE

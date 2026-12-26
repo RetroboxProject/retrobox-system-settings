@@ -71,6 +71,8 @@ export RETROBOX_SYSTEMD_DIR="${WORK}/systemd"
 export RETROBOX_POLKIT_DIR="${WORK}/polkit"
 export RETROBOX_POLKIT_ACTIONS_DIR="${WORK}/polkit-actions"
 export RETROBOX_SETTINGS_HELPER="${WORK}/usr-local/libexec/retrobox-settings-helper"
+export RETROBOX_APT_SOURCES="${WORK}/sources.list.d"
+mkdir -p "${RETROBOX_APT_SOURCES}"
 export RETROBOX_USER_UNIT_DIRS="${WORK}/units"
 export RETROBOX_KEYBOARD_FILE="${WORK}/keyboard"
 export RETROBOX_OS_RELEASE="${WORK}/os-release"
@@ -313,7 +315,7 @@ join && [[ "$(members)" == "${TEST_USER}" ]] || fail "labwc_user is not in the g
 dpkg-deb -x "${WORK}/dist/retrobox-system-settings_0.0.0-test_all.deb" "${WORK}/pkg-common"
 grep -q 'isInGroup("retrobox")' "${WORK}/pkg-common/usr/share/polkit-1/rules.d/50-retrobox-console.rules" || fail "the .deb lacks the polkit rule of the group"
 dpkg-deb -f "${WORK}/dist/retrobox-system-settings_0.0.0-test_all.deb" Depends >"${WORK}/out"
-for dep in sudo polkitd pkexec curl jq; do grep -qw "${dep}" "${WORK}/out" || fail "the .deb does not depend on ${dep}"; done
+for dep in sudo polkitd pkexec ca-certificates; do grep -qw "${dep}" "${WORK}/out" || fail "the .deb does not depend on ${dep}"; done
 pass "the console's user goes in the retrobox group while it is empty, never root; the polkit rule of the group is in the .deb"
 
 echo "All root-mode tests passed."

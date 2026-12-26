@@ -94,7 +94,7 @@ stage="$(new_package retrobox-system-settings)"
 add "${stage}" bin/retrobox-system-settings bin/retrobox-xdp-dns bin/retrobox-files bin/retrobox-update libexec/retrobox-polkit-rule \
   libexec/retrobox-volume libexec/retrobox-common.sh libexec/retrobox-settings-helper libexec/retrobox-display \
   libexec/retrobox-session-steps libexec/retrobox-lightdm-config libexec/retrobox-console-user \
-  libexec/retrobox-mobile-firewall share/releases.d
+  libexec/retrobox-mobile-firewall
 # the polkit action of retrobox-settings-helper (Debian's keyboard and language, with pkexec)
 mkdir -p "${stage}/usr/share/polkit-1/actions"
 sed -e "s|@HELPER@|/${RETROBOX_PATH}/libexec/retrobox-settings-helper|" \
@@ -152,6 +152,10 @@ if [ "$1" = configure ] && command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules >/dev/null 2>&1 || true
     udevadm trigger --subsystem-match=backlight --action=add >/dev/null 2>&1 || true
 fi
+# Retrobox's apt repository: the updates of all its packages come from it
+if [ "$1" = configure ]; then
+    /opt/retrobox/libexec/retrobox-settings-helper apt-repository releases on || echo "retrobox-system-settings: Retrobox's apt repository was not added" >&2
+fi
 # the port of EmulationStation's "configure from your phone" page, in the firewall that runs (if one does);
 # a failure here never stops the install
 if [ "$1" = configure ]; then
@@ -159,10 +163,14 @@ if [ "$1" = configure ]; then
     /opt/retrobox/libexec/retrobox-mobile-firewall open || echo "retrobox-system-settings: the firewall was not changed" >&2
 fi
 SCRIPT
-# takes that port out of the firewall when the package goes (the program is still there in prerm)
+# takes the apt repositories, and that port out of the firewall, when the package goes (the programs are still there in prerm)
 maintainer_script "${stage}" prerm <<'SCRIPT'
 #!/bin/sh
 set -e
+if [ "$1" = remove ]; then
+    /opt/retrobox/libexec/retrobox-settings-helper apt-repository releases off
+    /opt/retrobox/libexec/retrobox-settings-helper apt-repository prereleases off
+fi
 if [ "$1" = remove ] || [ "$1" = deconfigure ]; then
     systemctl disable retrobox-mobile-firewall.service >/dev/null 2>&1 || true
     /opt/retrobox/libexec/retrobox-mobile-firewall close || echo "retrobox-system-settings: the firewall was not changed" >&2
@@ -171,7 +179,7 @@ SCRIPT
 # a firewall: the one the machine has, else iptables (apt installs the first alternative when none is there)
 # sudo, polkit and what retrobox-update runs are not optional: with a controller in hand there is no way around them
 control "${stage}" retrobox-system-settings \
-  "bash, systemd, sudo, polkitd, pkexec, curl, jq, thunar, iptables | ufw | firewalld" \
+  "bash, systemd, sudo, polkitd, pkexec, ca-certificates, thunar, iptables | ufw | firewalld" \
   "retrobox-core, locales, xkb-data, tzdata, wireplumber | pulseaudio-utils" \
   "Retrobox as the machine's only interface: common part" \
   "What every Retrobox console needs, whichever its session:" \
