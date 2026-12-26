@@ -194,7 +194,7 @@ get_current_tty() {
 # keyboard-configuration) and restarting the session (Win+Shift+R) is enough.
 
 # Prints the value of KEY in a shell-style KEY="value" file (the last one).
-kb_file_value() {
+file_value() {
   local file="$1"
   local key="$2"
 
@@ -220,11 +220,11 @@ detect_keyboard() {
   XKB_MODEL="" XKB_LAYOUT="" XKB_VARIANT="" XKB_OPTIONS=""
 
   if [[ -r "${RETROBOX_KEYBOARD_FILE}" ]]; then
-    XKB_LAYOUT="$(kb_file_value "${RETROBOX_KEYBOARD_FILE}" XKBLAYOUT)"
+    XKB_LAYOUT="$(file_value "${RETROBOX_KEYBOARD_FILE}" XKBLAYOUT)"
     if [[ -n "${XKB_LAYOUT}" ]]; then
-      XKB_MODEL="$(kb_file_value "${RETROBOX_KEYBOARD_FILE}" XKBMODEL)"
-      XKB_VARIANT="$(kb_file_value "${RETROBOX_KEYBOARD_FILE}" XKBVARIANT)"
-      XKB_OPTIONS="$(kb_file_value "${RETROBOX_KEYBOARD_FILE}" XKBOPTIONS)"
+      XKB_MODEL="$(file_value "${RETROBOX_KEYBOARD_FILE}" XKBMODEL)"
+      XKB_VARIANT="$(file_value "${RETROBOX_KEYBOARD_FILE}" XKBVARIANT)"
+      XKB_OPTIONS="$(file_value "${RETROBOX_KEYBOARD_FILE}" XKBOPTIONS)"
       KB_SOURCE="${RETROBOX_KEYBOARD_FILE}"
       return 0
     fi
@@ -245,6 +245,20 @@ detect_keyboard() {
   XKB_LAYOUT="us"
   # shellcheck disable=SC2034  # read by the callers
   KB_SOURCE="default (no system keyboard found)"
+}
+
+# Exports LANG as the system has it now (the login read it through PAM); with no file that says it,
+# it stays as it was. The system settings write no other of its variables.
+export_language_env() {
+  local file lang
+  for file in ${RETROBOX_LOCALE_FILES:-/etc/default/locale /etc/locale.conf}; do
+    [[ -r "${file}" ]] || continue
+    lang="$(file_value "${file}" LANG)"
+    [[ -n "${lang}" ]] || continue
+    export LANG="${lang}"
+    unset LANGUAGE
+    return 0
+  done
 }
 
 # Exports XKB_DEFAULT_* for labwc (libxkbcommon reads them) from the system

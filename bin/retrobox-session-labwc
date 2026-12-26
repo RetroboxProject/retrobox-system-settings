@@ -425,6 +425,7 @@ while :; do
   rm -f -- "${RESTART_FLAG}"
   log "restarting the session"
   kill_labwc
+  export_language_env # (the one that the login gave may not be the system's any more)
 done
 
 # retrobox quit normally: shut down if that is what this machine is set to do.

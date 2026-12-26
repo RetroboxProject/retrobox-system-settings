@@ -220,7 +220,7 @@ printf '#!/bin/sh\necho private-bus >>"%s"\nshift\nexec "$@"\n' "${RUNS}" >"${ST
 cat >"${STUBS}/labwc" <<SH
 #!/bin/sh
 [ "\$1" = "-C" ] && dir="\$2"
-echo "labwc layout=\$XKB_DEFAULT_LAYOUT dir=\$dir" >>"${RUNS}"
+echo "labwc layout=\$XKB_DEFAULT_LAYOUT dir=\$dir lang=\$LANG" >>"${RUNS}"
 printf 'WAYLAND_DISPLAY=wayland-test\n' >"\${RETROBOX_LABWC_ENV_FILE}"
 trap 'kill \$pid 2>/dev/null; exit 0' TERM
 sleep 30 &
@@ -237,7 +237,8 @@ exec sleep 30
 SH
 chmod +x "${STUBS}"/* "${WORK}/core/bin/retrobox"
 export RETROBOX_LABWC_LOG="${WORK}/session.log"
-"${HOME}/.local/bin/retrobox-session-labwc" -f &
+printf 'LANG="es_ES.UTF-8"\n' >"${WORK}/locale"
+LANG=C.UTF-8 RETROBOX_LOCALE_FILES="${WORK}/locale" "${HOME}/.local/bin/retrobox-session-labwc" -f &
 SESSION=$!
 for _ in $(seq 1 100); do grep -q '^retrobox' "${RUNS}" && break; sleep 0.1; done
 grep -q 'labwc layout=es dir=.*/retrobox/session-labwc' "${RUNS}" || fail "labwc not started with the keyboard and config dir: $(cat "${RUNS}" "${RETROBOX_LABWC_LOG}")"
@@ -248,9 +249,11 @@ printf 'XKBLAYOUT="fr"\n' >"${RETROBOX_KEYBOARD_FILE}"
 for _ in $(seq 1 150); do kill -0 "${SESSION}" 2>/dev/null || break; sleep 0.1; done
 wait "${SESSION}" || fail "session exited with an error"
 [[ "$(grep -c '^labwc' "${RUNS}")" == 2 ]] || fail "session did not restart: $(cat "${RUNS}")"
+grep -q 'labwc layout=es .*lang=C.UTF-8$' "${RUNS}" && grep -q 'labwc layout=fr .*lang=es_ES.UTF-8$' "${RUNS}" \
+  || fail "restart did not pick up the new language: $(cat "${RUNS}")"
 grep -q 'labwc layout=fr' "${RUNS}" || fail "restart did not pick up the new keyboard: $(cat "${RUNS}")"
 pgrep -u "$(id -u)" -f "sleep 30" >/dev/null && pkill -u "$(id -u)" -f "sleep 30" || true
-pass "the session starts, restarts on request and re-reads the keyboard"
+pass "the session starts, restarts on request and re-reads the keyboard and the language"
 
 # --- 8b. a stop request (systemctl stop) closes labwc and retrobox promptly --------------
 printf '#!/bin/sh\necho "retrobox display=\$WAYLAND_DISPLAY args=\$*" >>"%s"\nexec sleep 30\n' "${RUNS}" >"${WORK}/core/bin/retrobox"
@@ -355,7 +358,7 @@ grep -q '^Exec=/usr/bin/retrobox-session-labwc --display-manager$' "${ROOT}/shar
   || fail "the Wayland session does not run --display-manager"
 XDG_VTNR=7 XDG_SESSION_DESKTOP=retrobox-labwc RETROBOX_LABWC_TTY=99 \
   "${ROOT}/bin/retrobox-session-labwc" --display-manager || fail "session from a display manager failed: $(tail -5 "${RETROBOX_LABWC_LOG}")"
-grep -q "^labwc layout=.* dir=${XDG_RUNTIME_DIR}/retrobox-session-labwc\$" "${RUNS}" \
+grep -q "^labwc layout=.* dir=${XDG_RUNTIME_DIR}/retrobox-session-labwc lang=" "${RUNS}" \
   || fail "labwc not started with the config rendered for the session: $(cat "${RUNS}")"
 [[ -s "${XDG_RUNTIME_DIR}/retrobox-session-labwc/autostart" && -s "${XDG_RUNTIME_DIR}/retrobox-session-labwc/rc.xml" ]] \
   || fail "labwc's config not rendered into the runtime directory"
