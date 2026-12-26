@@ -196,6 +196,7 @@ apt_repository() {
 Types: deb
 URIs: https://retroboxproject.github.io/apt/${kind}
 Suites: ${suite}
+Architectures: $(dpkg --print-architecture)
 Components: main
 Signed-By:
  -----BEGIN PGP PUBLIC KEY BLOCK-----

@@ -75,6 +75,7 @@ mkdir -p "${RETROBOX_APT_SOURCES}" "${RETROBOX_UPDATE_STATE_DIR}"
 suite="$(. /etc/os-release && echo "${UBUNTU_CODENAME:-${VERSION_CODENAME}}")"
 uris="$(apt-get update --print-uris -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="${RETROBOX_APT_SOURCES}")" ||
   fail "apt cannot read $(cat "${RELEASES}")"
+grep -qx "Architectures: $(dpkg --print-architecture)" "${RELEASES}" || fail "architectures: $(cat "${RELEASES}")"
 [[ "${uris}" == "'https://retroboxproject.github.io/apt/releases/dists/${suite}/InRelease' "* ]] || fail "apt reads: ${uris}"
 touch "${RETROBOX_UPDATE_STATE_DIR}/lists"
 "${HELPER}" apt-repository prereleases on || fail "prereleases on"
